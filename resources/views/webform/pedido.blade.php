@@ -276,7 +276,10 @@
         </div>
     @endif
 
-    <form method="POST" action="{{ route('webform.store') }}" id="wfForm">
+    {{-- Enter dentro de un campo no envía el formulario; el envío siempre pasa por la confirmación --}}
+    <form method="POST" action="{{ route('webform.store') }}" id="wfForm" x-ref="form"
+          @submit="onSubmit($event)"
+          @keydown.enter="if (['INPUT','SELECT'].includes($event.target.tagName)) $event.preventDefault()">
         @csrf
         <input type="hidden" name="codigo_tienda" value="{{ $codigoTienda }}">
         <input type="hidden" name="nombre_tienda" value="{{ $nombreTienda }}">
@@ -318,7 +321,12 @@
                     <td class="xl-cell rn">3</td>
                     <td class="xl-cell lbl">Proveedor</td>
                     <td class="xl-cell input-row" colspan="4">
-                        <select name="proveedor_id" required x-ref="proveedor" @change="cargarItems($event.target.value)">
+                        {{-- Con una factura cargada el proveedor queda fijo (un select deshabilitado no se envía) --}}
+                        <template x-if="modoFactura">
+                            <input type="hidden" name="proveedor_id" :value="proveedorFacturaId">
+                        </template>
+                        <select name="proveedor_id" required x-ref="proveedor" :disabled="modoFactura"
+                                @change="cargarItems($event.target.value)">
                             <option value="">— Seleccionar proveedor —</option>
                             @foreach($proveedores as $p)
                                 <option value="{{ $p->id }}" {{ old('proveedor_id') == $p->id ? 'selected' : '' }}>
@@ -457,7 +465,10 @@
                     <td class="xl-cell rn">10</td>
                     <td class="xl-cell" colspan="5"
                         style="color:#b8860b; font-style:italic; text-align:center; padding:12px 8px; font-size:12px;">
-                        ⚠ Este proveedor no tiene productos asociados
+                        <span x-show="!modoFactura">⚠ Este proveedor no tiene productos asociados</span>
+                        <span x-show="modoFactura" x-cloak>
+                            ⚠ Ningún producto de la factura tiene relación en Items SAP. Relaciónalos en "Conciliar facturas" y vuelve a buscar.
+                        </span>
                     </td>
                 </tr>
 
@@ -494,6 +505,8 @@
                             <input type="number"
                                    :name="`items[${index}][cantidad]`"
                                    x-model.number="item.cantidad"
+                                   :readonly="modoFactura"
+                                   :style="modoFactura ? 'cursor:not-allowed;' : ''"
                                    min="0" step="any" placeholder="0"
                                    inputmode="decimal">
                         </td>
@@ -527,9 +540,11 @@
                     <td class="xl-cell" colspan="5"
                         style="padding:8px 10px; background:#f5f5f5; border-top:2px solid #217346;">
                         <div style="display:flex; align-items:center; flex-wrap:wrap; gap:10px;">
-                            <button type="submit" class="xl-btn" id="btnEnviar">
+                            <button type="submit" class="xl-btn" id="btnEnviar" :disabled="enviando">
                                 ✔ Enviar Pedido
                             </button>
+                            <span x-show="errorEnvio" x-cloak x-text="errorEnvio"
+                                  style="font-size:12px; color:#c00; font-weight:600;"></span>
                             <span x-show="totalItems() > 0" x-cloak
                                   style="font-size:12px; color:#217346; font-weight:600;"
                                   x-text="`${totalItems()} producto(s) · ${totalUnidades()} unidad(es)`">
@@ -555,6 +570,39 @@
         </div>
 
     </form>
+
+    {{-- ── Confirmación de envío ── --}}
+    <div x-show="confirmando" x-cloak @keydown.escape.window="confirmando = false"
+         style="position:fixed; inset:0; background:rgba(0,0,0,.45); z-index:50; display:flex; align-items:center; justify-content:center; padding:12px;">
+        <div role="dialog" aria-modal="true" aria-labelledby="wfConfirmTitulo"
+             style="background:#fff; max-width:420px; width:100%; border:1px solid #217346; box-shadow:0 8px 30px rgba(0,0,0,.35);">
+            <div class="xl-ribbon" id="wfConfirmTitulo" style="font-size:13px;">¿Seguro que deseas enviar el documento?</div>
+            <div style="padding:12px 14px; font-size:13px; line-height:1.7;">
+                <div>Proveedor: <strong x-text="nombreProveedor()"></strong></div>
+                <div>Tienda: <strong>{{ $nombreTienda }}</strong></div>
+                <div x-show="modoFactura" x-cloak>Factura: <strong x-text="facturaAplicada"></strong></div>
+                <div>Productos: <strong x-text="totalItems()"></strong> · Unidades pedidas: <strong x-text="totalUnidades()"></strong> · Recibido: <strong x-text="totalRecibido()"></strong></div>
+                <div x-show="lineasConDiferencia() > 0" x-cloak style="color:#b8860b; font-weight:600;">
+                    ⚠ <span x-text="lineasConDiferencia()"></span> línea(s) con diferencia entre cantidad y recibido.
+                </div>
+                <div x-show="lineasSinRecibido() > 0" x-cloak style="color:#b8860b;">
+                    ⚠ <span x-text="lineasSinRecibido()"></span> línea(s) sin cantidad recibida.
+                </div>
+                <p style="margin-top:8px; color:#c00; font-weight:600;">
+                    Al enviar, el documento queda registrado y se envía a SAP. Revisa que todo esté correcto.
+                </p>
+            </div>
+            <div style="display:flex; gap:8px; justify-content:flex-end; padding:10px 14px; background:#f5f5f5; border-top:1px solid #ddd;">
+                <button type="button" x-ref="btnCancelar" class="xl-btn"
+                        style="background:#fff; color:#333; border-color:#999;" @click="confirmando = false">
+                    Cancelar
+                </button>
+                <button type="button" class="xl-btn" :disabled="enviando" @click="confirmarEnvio()">
+                    Sí, enviar
+                </button>
+            </div>
+        </div>
+    </div>
 </div>
 
 <script>
@@ -570,23 +618,84 @@
     document.addEventListener('DOMContentLoaded', applyMobile);
 })();
 
-/* Deshabilitar inputs con cantidad 0 antes de enviar */
-document.addEventListener('DOMContentLoaded', function () {
-    document.getElementById('wfForm').addEventListener('submit', function () {
-        document.querySelectorAll('input[type="number"][name*="[cantidad]"]').forEach(function (input) {
-            if (!parseFloat(input.value) || parseFloat(input.value) <= 0) {
-                // sin cantidad: no se envía la fila (item_id, cantidad ni recibido)
-                input.closest('tr')?.querySelectorAll('input').forEach(function (el) { el.disabled = true; });
-            }
-        });
-    });
-});
-
 function webformPedido(urlTemplate, urlFactura) {
     return {
         items: [],
         cargando: false,
         proveedorSeleccionado: false,
+
+        // Con una factura cargada solo se pueden enviar los items de esa factura
+        modoFactura: false,
+        proveedorFacturaId: '',
+        facturaAplicada: '',
+
+        // Confirmación de envío
+        confirmando: false,
+        confirmado: false,
+        enviando: false,
+        errorEnvio: '',
+
+        onSubmit(e) {
+            // Cualquier envío (botón, Enter) pasa primero por la confirmación
+            if (!this.confirmado) {
+                e.preventDefault();
+                this.pedirConfirmacion();
+            }
+        },
+
+        pedirConfirmacion() {
+            this.errorEnvio = '';
+            if (this.enviando) return;
+            if (!this.$refs.form.reportValidity()) return;
+            if (this.totalItems() === 0) {
+                this.errorEnvio = 'Debes ingresar cantidad mayor a 0 en al menos un producto.';
+                return;
+            }
+            this.confirmando = true;
+            // el foco queda en "Cancelar": un Enter por error no envía el documento
+            this.$nextTick(() => this.$refs.btnCancelar?.focus());
+        },
+
+        confirmarEnvio() {
+            if (this.enviando) return;
+            this.enviando = true;
+            this.confirmado = true;
+            this.confirmando = false;
+
+            const form = this.$refs.form;
+            // filas sin cantidad: no se envían (item_id, cantidad ni recibido)
+            form.querySelectorAll('input[type="number"][name*="[cantidad]"]').forEach(function (input) {
+                if (!parseFloat(input.value) || parseFloat(input.value) <= 0) {
+                    input.closest('tr')?.querySelectorAll('input').forEach(function (el) { el.disabled = true; });
+                }
+            });
+
+            if (typeof form.requestSubmit === 'function') form.requestSubmit(); else form.submit();
+        },
+
+        nombreProveedor() {
+            const o = this.$refs.proveedor?.selectedOptions?.[0];
+            return o && o.value ? o.text.trim() : '—';
+        },
+        lineasConDiferencia() {
+            return this.items.filter(i => i.cantidad > 0 && i.recibido !== '' && i.recibido !== null
+                && i.recibido !== undefined && Number(i.recibido) !== Number(i.cantidad)).length;
+        },
+        lineasSinRecibido() {
+            return this.items.filter(i => i.cantidad > 0
+                && (i.recibido === '' || i.recibido === null || i.recibido === undefined)).length;
+        },
+
+        // Al buscar otra factura se descarta la anterior (proveedor y items vuelven a quedar libres)
+        limpiarModoFactura() {
+            if (!this.modoFactura) return;
+            this.modoFactura = false;
+            this.proveedorFacturaId = '';
+            this.facturaAplicada = '';
+            this.items = [];
+            this.proveedorSeleccionado = false;
+            this.$refs.proveedor.value = '';
+        },
 
         facturaNum: '',
         buscandoFactura: false,
@@ -606,6 +715,7 @@ function webformPedido(urlTemplate, urlFactura) {
             this.facturaAviso = '';
             this.facturaAdvertencia = '';
             this.factura = null;
+            this.limpiarModoFactura();
 
             try {
                 const res  = await fetch(urlFactura + '?factura=' + encodeURIComponent(num), {
@@ -620,7 +730,7 @@ function webformPedido(urlTemplate, urlFactura) {
                     this.facturaError = data.datos.error;
                 } else {
                     this.factura = data.datos;
-                    if (data.datos) await this.aplicarFactura(data.datos);
+                    if (data.datos) await this.aplicarFactura(data.datos, num);
                 }
             } catch (e) {
                 this.facturaError = 'Error de conexión: ' + e.message;
@@ -634,7 +744,7 @@ function webformPedido(urlTemplate, urlFactura) {
          * Con los datos de la factura: selecciona el proveedor, carga sus productos y
          * precarga cantidad y recibido en los items equivalentes a cada línea del XML.
          */
-        async aplicarFactura(datos) {
+        async aplicarFactura(datos, numeroFactura) {
             const prov      = datos.proveedor;
             const productos = datos.productos || [];
 
@@ -673,9 +783,18 @@ function webformPedido(urlTemplate, urlFactura) {
                 }
             }
 
+            // Solo se pueden enviar los items de la factura: se descartan los demás del catálogo
+            // y se fija el proveedor. Si ninguna línea se cruzó, no queda nada que enviar.
+            const idsFactura = new Set([...porItem.keys()].map(Number));
+            this.items = this.items.filter(i => idsFactura.has(Number(i.id)));
+            this.modoFactura = true;
+            this.proveedorFacturaId = prov.id;
+            this.facturaAplicada = numeroFactura;
+
             this.facturaAviso = `✓ Proveedor: ${prov.nombre}. ${productos.length - sinRelacion.length} de `
-                + `${productos.length} línea(s) cruzadas con Items SAP. La cantidad y el recibido quedaron `
-                + `precargados: modifica el recibido donde haya diferencias.`;
+                + `${productos.length} línea(s) cruzadas con Items SAP. Solo se pueden enviar los productos `
+                + `de esta factura: la cantidad quedó fija y el recibido precargado; modifica el recibido `
+                + `donde haya diferencias.`;
 
             if (sinRelacion.length) {
                 this.facturaAdvertencia = `${sinRelacion.length} línea(s) sin relación en Items SAP, no se cargaron: `
