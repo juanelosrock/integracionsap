@@ -38,6 +38,11 @@ class Proveedor extends Model
         return $this->hasMany(ProveedorItem::class);
     }
 
+    public function referencias(): HasMany
+    {
+        return $this->hasMany(ItemReferencia::class);
+    }
+
     /**
      * Retorna los Items (BD remota) asociados a este proveedor.
      */

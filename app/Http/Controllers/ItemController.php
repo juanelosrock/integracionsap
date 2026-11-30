@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Item;
+use App\Models\Proveedor;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
 
@@ -33,6 +34,10 @@ class ItemController extends Controller
 
     public function show(Item $item): View
     {
-        return view('items.show', compact('item'));
+        $referencias = $item->referenciasProveedor()->with('proveedor')->get()
+            ->sortBy(fn($r) => $r->proveedor->nombre)->values();
+        $proveedores = Proveedor::where('is_active', true)->orderBy('nombre')->get();
+
+        return view('items.show', compact('item', 'referencias', 'proveedores'));
     }
 }

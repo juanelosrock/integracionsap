@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\DocumentoController;
 use App\Http\Controllers\ItemController;
+use App\Http\Controllers\ItemReferenciaController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\ProveedorController;
 use App\Http\Controllers\RoleController;
@@ -125,6 +126,12 @@ Route::middleware('auth')->group(function () {
     Route::middleware('permission:itemssap.view')->group(function () {
         Route::get('/items', [ItemController::class, 'index'])->name('items.index');
         Route::get('/items/{item}', [ItemController::class, 'show'])->name('items.show');
+    });
+
+    // Referencias de proveedor por item (equivalencias proveedor → item SAP)
+    Route::middleware('permission:proveedores.edit')->group(function () {
+        Route::post('/items/{item}/referencias', [ItemReferenciaController::class, 'store'])->name('items.referencias.store');
+        Route::delete('/items/{item}/referencias/{referencia}', [ItemReferenciaController::class, 'destroy'])->name('items.referencias.destroy');
     });
 
     // Series SAP (BD remota, solo lectura)
