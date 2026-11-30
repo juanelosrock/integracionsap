@@ -9,6 +9,16 @@ class ItemReferencia extends Model
 {
     protected $table = 'item_referencias_proveedor';
 
+    /**
+     * Esta tabla vive en la BD principal de la app. Si no se fija la conexión,
+     * al usarla desde Item::referenciasProveedor() Laravel hereda la conexión
+     * remota (mysql_remote) del modelo padre y no encuentra la tabla.
+     */
+    public function getConnectionName(): ?string
+    {
+        return config('database.default');
+    }
+
     protected $fillable = [
         'item_id',
         'proveedor_id',
