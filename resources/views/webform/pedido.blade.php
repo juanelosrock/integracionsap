@@ -318,7 +318,7 @@
                     <td class="xl-cell rn">3</td>
                     <td class="xl-cell lbl">Proveedor</td>
                     <td class="xl-cell input-row" colspan="4">
-                        <select name="proveedor_id" required @change="cargarItems($event.target.value)">
+                        <select name="proveedor_id" required x-ref="proveedor" @change="cargarItems($event.target.value)">
                             <option value="">— Seleccionar proveedor —</option>
                             @foreach($proveedores as $p)
                                 <option value="{{ $p->id }}" {{ old('proveedor_id') == $p->id ? 'selected' : '' }}>
@@ -366,6 +366,10 @@
                                     &nbsp;·&nbsp;
                                     <span x-text="factura.nombre_proveedor"></span>
                                 </div>
+                                <div x-show="facturaAviso" x-cloak x-text="facturaAviso"
+                                     style="font-size:12px; margin-bottom:6px; color:#217346; font-weight:600;"></div>
+                                <div x-show="facturaAdvertencia" x-cloak x-text="facturaAdvertencia"
+                                     style="font-size:12px; margin-bottom:6px; color:#b8860b;"></div>
                                 <div class="xl-sheet-wrap">
                                     <table class="xl-sheet" style="min-width:340px;">
                                         <thead>
@@ -374,6 +378,7 @@
                                                 <th class="xl-col-header" style="text-align:left;">Descripción</th>
                                                 <th class="xl-col-header" style="text-align:right;">Cant.</th>
                                                 <th class="xl-col-header" style="text-align:right;">Valor</th>
+                                                <th class="xl-col-header" style="text-align:left;">Item SAP</th>
                                             </tr>
                                         </thead>
                                         <tbody>
@@ -384,6 +389,15 @@
                                                     <td class="xl-cell" style="text-align:right; padding:2px 6px;" x-text="p.cantidad"></td>
                                                     <td class="xl-cell" style="text-align:right; padding:2px 6px;"
                                                         x-text="Number(p.valor).toLocaleString('es-CO')"></td>
+                                                    <td class="xl-cell" style="text-align:left; padding:2px 6px; font-size:11px;">
+                                                        <template x-if="p.relacion">
+                                                            <span style="color:#217346; font-weight:600;"
+                                                                  x-text="'✓ ' + p.relacion.item_codigo + (p.relacion.factor_conversion != 1 ? ' (×' + p.relacion.factor_conversion + ')' : '')"></span>
+                                                        </template>
+                                                        <template x-if="!p.relacion">
+                                                            <span style="color:#b8860b; font-style:italic;">sin relación</span>
+                                                        </template>
+                                                    </td>
                                                 </tr>
                                             </template>
                                         </tbody>
@@ -480,8 +494,8 @@
                             <input type="number"
                                    :name="`items[${index}][cantidad]`"
                                    x-model.number="item.cantidad"
-                                   min="0" step="1" placeholder="0"
-                                   inputmode="numeric">
+                                   min="0" step="any" placeholder="0"
+                                   inputmode="decimal">
                         </td>
 
                         {{-- Recibido (cantidad real de mercancía recibida) --}}
@@ -578,6 +592,8 @@ function webformPedido(urlTemplate, urlFactura) {
         buscandoFactura: false,
         facturaBuscada: false,
         facturaError: '',
+        facturaAviso: '',
+        facturaAdvertencia: '',
         factura: null,
 
         async buscarFactura() {
@@ -587,6 +603,8 @@ function webformPedido(urlTemplate, urlFactura) {
             this.buscandoFactura = true;
             this.facturaBuscada = false;
             this.facturaError = '';
+            this.facturaAviso = '';
+            this.facturaAdvertencia = '';
             this.factura = null;
 
             try {
@@ -602,6 +620,7 @@ function webformPedido(urlTemplate, urlFactura) {
                     this.facturaError = data.datos.error;
                 } else {
                     this.factura = data.datos;
+                    if (data.datos) await this.aplicarFactura(data.datos);
                 }
             } catch (e) {
                 this.facturaError = 'Error de conexión: ' + e.message;
@@ -611,22 +630,77 @@ function webformPedido(urlTemplate, urlFactura) {
             }
         },
 
-        cargarItems(proveedorId) {
+        /**
+         * Con los datos de la factura: selecciona el proveedor, carga sus productos y
+         * precarga cantidad y recibido en los items equivalentes a cada línea del XML.
+         */
+        async aplicarFactura(datos) {
+            const prov      = datos.proveedor;
+            const productos = datos.productos || [];
+
+            if (!prov) {
+                this.facturaAdvertencia = 'No se encontró en la plataforma al proveedor de la factura (NIT '
+                    + datos.nit_proveedor + '). Selecciónalo manualmente en la fila 3.';
+                return;
+            }
+
+            this.$refs.proveedor.value = String(prov.id);
+            await this.cargarItems(prov.id);
+
+            // Cantidad en unidades nuestras = cantidad de la factura × factor de conversión
+            const porItem = new Map();
+            const sinRelacion = [];
+            for (const p of productos) {
+                const rel = p.relacion;
+                if (!rel) { sinRelacion.push(p.codigo || p.descripcion); continue; }
+                const qty  = (parseFloat(p.cantidad) || 0) * (parseFloat(rel.factor_conversion) || 1);
+                const prev = porItem.get(rel.item_id);
+                if (prev) prev.qty += qty; else porItem.set(rel.item_id, { rel, qty });
+            }
+
+            for (const [itemId, { rel, qty }] of porItem) {
+                const total = Math.round(qty * 100) / 100;
+                const it    = this.items.find(i => Number(i.id) === Number(itemId));
+                if (it) {
+                    it.cantidad = total;
+                    it.recibido = total;
+                } else {
+                    // equivale a un item que no está en el catálogo del proveedor: se agrega
+                    this.items.push({
+                        id: itemId, codarticulo: rel.item_codigo, descripcion: rel.item_descripcion,
+                        unidadmedida: rel.item_unidad, cantidad: total, recibido: total,
+                    });
+                }
+            }
+
+            this.facturaAviso = `✓ Proveedor: ${prov.nombre}. ${productos.length - sinRelacion.length} de `
+                + `${productos.length} línea(s) cruzadas con Items SAP. La cantidad y el recibido quedaron `
+                + `precargados: modifica el recibido donde haya diferencias.`;
+
+            if (sinRelacion.length) {
+                this.facturaAdvertencia = `${sinRelacion.length} línea(s) sin relación en Items SAP, no se cargaron: `
+                    + sinRelacion.join(', ') + '. Relaciónalas en "Conciliar facturas".';
+            }
+        },
+
+        async cargarItems(proveedorId) {
             this.items = [];
             this.proveedorSeleccionado = false;
             if (!proveedorId) return;
             this.proveedorSeleccionado = true;
             this.cargando = true;
 
-            fetch(urlTemplate.replace(':id', proveedorId), {
-                headers: { 'X-Requested-With': 'XMLHttpRequest' }
-            })
-            .then(r => r.json())
-            .then(data => {
+            try {
+                const r    = await fetch(urlTemplate.replace(':id', proveedorId), {
+                    headers: { 'X-Requested-With': 'XMLHttpRequest' }
+                });
+                const data = await r.json();
                 this.items = data.map(item => ({ ...item, cantidad: 0, recibido: '' }));
+            } catch (e) {
+                /* se deja la lista vacía */
+            } finally {
                 this.cargando = false;
-            })
-            .catch(() => { this.cargando = false; });
+            }
         },
 
         totalItems()    { return this.items.filter(i => i.cantidad > 0).length; },

@@ -233,10 +233,40 @@ class GmailController extends Controller
             );
         }
 
+        $factura = $data['archivos_zip']['factura'] ?? null;
+        $datos   = $factura;
+
+        // Cruce con la plataforma: proveedor por NIT y equivalencia de cada línea con un item SAP
+        if ($factura && ! isset($factura['error'])) {
+            $servicio  = app(\App\Services\FacturaRelaciones::class);
+            $proveedor = $servicio->proveedorPorNit($factura['nit_proveedor'] ?? '');
+            $productos = $servicio->adjuntarRelaciones($factura['productos'] ?? [], $proveedor);
+
+            // Endpoint público: solo lo necesario para llenar el pedido (sin precios)
+            $datos = [
+                'nit_proveedor'    => $factura['nit_proveedor'] ?? '',
+                'nombre_proveedor' => $factura['nombre_proveedor'] ?? '',
+                'proveedor'        => $proveedor?->only(['id', 'nombre']),
+                'productos'        => array_map(fn($p) => [
+                    'linea'       => $p['linea'] ?? '',
+                    'codigo'      => $p['codigo'] ?? '',
+                    'descripcion' => $p['descripcion'] ?? '',
+                    'cantidad'    => $p['cantidad'] ?? '',
+                    'unidad'      => $p['unidad'] ?? '',
+                    'valor'       => $p['valor'] ?? '',
+                    'relacion'    => $p['relacion']
+                        ? \Illuminate\Support\Arr::only($p['relacion'], [
+                            'item_id', 'item_codigo', 'item_descripcion', 'item_unidad', 'factor_conversion',
+                        ])
+                        : null,
+                ], $productos),
+            ];
+        }
+
         return response()->json([
             'factura' => $data['factura'],
             'total'   => $data['total'],
-            'datos'   => $data['archivos_zip']['factura'] ?? null,
+            'datos'   => $datos,
         ]);
     }
 
