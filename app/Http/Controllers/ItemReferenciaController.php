@@ -14,6 +14,9 @@ class ItemReferenciaController extends Controller
         $data = $request->validate([
             'proveedor_id' => ['required', 'exists:proveedores,id'],
             'referencia'   => ['required', 'string', 'max:100'],
+            'unidad_proveedor'  => ['nullable', 'string', 'max:20'],
+            'factor_conversion' => ['nullable', 'numeric', 'gt:0', 'max:99999999'],
+            'precio_unitario'   => ['nullable', 'numeric', 'min:0', 'max:999999999999'],
         ]);
 
         $referencia = trim($data['referencia']);
@@ -29,10 +32,23 @@ class ItemReferenciaController extends Controller
             return back()->withInput()->withErrors(['referencia' => $msg]);
         }
 
+        // Llave compuesta proveedor + item: un proveedor se relaciona una sola vez con cada item
+        $yaRelacionado = ItemReferencia::where('proveedor_id', $data['proveedor_id'])
+            ->where('item_id', $item->ID)->first();
+
+        if ($yaRelacionado) {
+            return back()->withInput()->withErrors([
+                'referencia' => 'Ese proveedor ya tiene este item relacionado con la referencia ' . $yaRelacionado->referencia . '.',
+            ]);
+        }
+
         ItemReferencia::create([
-            'item_id'      => $item->ID,
-            'proveedor_id' => $data['proveedor_id'],
-            'referencia'   => $referencia,
+            'item_id'           => $item->ID,
+            'proveedor_id'      => $data['proveedor_id'],
+            'referencia'        => $referencia,
+            'unidad_proveedor'  => $data['unidad_proveedor'] ?? null,
+            'factor_conversion' => $data['factor_conversion'] ?? 1,
+            'precio_unitario'   => $data['precio_unitario'] ?? null,
         ]);
 
         return back()->with('success', 'Referencia de proveedor agregada.');

@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\ConciliacionController;
 use App\Http\Controllers\DocumentoController;
 use App\Http\Controllers\ItemController;
 use App\Http\Controllers\ItemReferenciaController;
@@ -125,6 +126,7 @@ Route::middleware('auth')->group(function () {
     // Items SAP (BD remota, solo lectura)
     Route::middleware('permission:itemssap.view')->group(function () {
         Route::get('/items', [ItemController::class, 'index'])->name('items.index');
+        Route::get('/items/buscar', [ItemController::class, 'buscar'])->name('items.buscar');
         Route::get('/items/{item}', [ItemController::class, 'show'])->name('items.show');
     });
 
@@ -132,6 +134,15 @@ Route::middleware('auth')->group(function () {
     Route::middleware('permission:proveedores.edit')->group(function () {
         Route::post('/items/{item}/referencias', [ItemReferenciaController::class, 'store'])->name('items.referencias.store');
         Route::delete('/items/{item}/referencias/{referencia}', [ItemReferenciaController::class, 'destroy'])->name('items.referencias.destroy');
+    });
+
+    // Conciliación de facturas: relacionar líneas del XML con Items SAP
+    Route::middleware('permission:proveedores.edit')->prefix('conciliacion')->name('conciliacion.')->group(function () {
+        Route::get('/', [ConciliacionController::class, 'index'])->name('index');
+        Route::get('/buscar', [ConciliacionController::class, 'buscar'])->name('buscar');
+        Route::get('/relaciones', [ConciliacionController::class, 'relaciones'])->name('relaciones');
+        Route::post('/guardar', [ConciliacionController::class, 'guardar'])->name('guardar');
+        Route::delete('/referencias/{referencia}', [ConciliacionController::class, 'eliminar'])->name('eliminar');
     });
 
     // Series SAP (BD remota, solo lectura)

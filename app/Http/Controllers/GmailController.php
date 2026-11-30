@@ -353,6 +353,8 @@ class GmailController extends Controller
                 'codigo'      => $codigo,
                 'descripcion' => $descripcion,
                 'cantidad'    => $val('cbc:InvoicedQuantity', $line),
+                'unidad'      => $val('cbc:InvoicedQuantity/@unitCode', $line),
+                'precio_unitario' => $val('cac:Price/cbc:PriceAmount', $line),
                 'valor'       => $val('cbc:LineExtensionAmount', $line),
             ];
         }

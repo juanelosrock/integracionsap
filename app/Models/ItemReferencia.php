@@ -13,7 +13,18 @@ class ItemReferencia extends Model
         'item_id',
         'proveedor_id',
         'referencia',
+        'unidad_proveedor',
+        'factor_conversion',
+        'precio_unitario',
     ];
+
+    protected function casts(): array
+    {
+        return [
+            'factor_conversion' => 'decimal:4',
+            'precio_unitario'   => 'decimal:2',
+        ];
+    }
 
     public function proveedor(): BelongsTo
     {

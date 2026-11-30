@@ -82,6 +82,8 @@
                             <tr>
                                 <th class="px-3 py-2 text-left">Proveedor</th>
                                 <th class="px-3 py-2 text-left">Referencia</th>
+                                <th class="px-3 py-2 text-right">Factor</th>
+                                <th class="px-3 py-2 text-right">Precio unit.</th>
                                 <th class="px-3 py-2"></th>
                             </tr>
                         </thead>
@@ -93,6 +95,13 @@
                                         <span class="text-xs text-gray-400">({{ $r->proveedor->codigo_sap }})</span>
                                     </td>
                                     <td class="px-3 py-2 font-mono text-gray-700 dark:text-gray-300">{{ $r->referencia }}</td>
+                                    <td class="px-3 py-2 text-right text-gray-700 dark:text-gray-300">
+                                        {{ rtrim(rtrim(number_format($r->factor_conversion, 4, '.', ''), '0'), '.') }}
+                                        <span class="text-xs text-gray-400">{{ $r->unidad_proveedor }}</span>
+                                    </td>
+                                    <td class="px-3 py-2 text-right text-gray-700 dark:text-gray-300">
+                                        {{ $r->precio_unitario !== null ? number_format($r->precio_unitario, 2) : '—' }}
+                                    </td>
                                     <td class="px-3 py-2 text-right">
                                         @can('proveedores.edit')
                                             <form method="POST"
@@ -125,6 +134,12 @@
                         <input type="text" name="referencia" value="{{ old('referencia') }}" required maxlength="100"
                                placeholder="Referencia del proveedor"
                                class="rounded border-gray-300 dark:bg-gray-700 dark:border-gray-600 dark:text-gray-100 text-sm flex-1">
+                        <input type="number" name="factor_conversion" value="{{ old('factor_conversion') }}" min="0" step="any"
+                               placeholder="Factor (1)" title="Unidades nuestras por cada unidad del proveedor"
+                               class="w-28 rounded border-gray-300 dark:bg-gray-700 dark:border-gray-600 dark:text-gray-100 text-sm">
+                        <input type="number" name="precio_unitario" value="{{ old('precio_unitario') }}" min="0" step="any"
+                               placeholder="Precio unit."
+                               class="w-32 rounded border-gray-300 dark:bg-gray-700 dark:border-gray-600 dark:text-gray-100 text-sm">
                         <button type="submit"
                                 class="px-4 py-2 bg-indigo-600 text-white rounded hover:bg-indigo-700 text-sm">
                             Agregar

@@ -34,6 +34,11 @@
                     <x-nav-link :href="route('items.index')" :active="request()->routeIs('items.*')">
                         Items SAP
                     </x-nav-link>
+                    @can('proveedores.edit')
+                    <x-nav-link :href="route('conciliacion.index')" :active="request()->routeIs('conciliacion.*')">
+                        Conciliar facturas
+                    </x-nav-link>
+                    @endcan
                     <x-nav-link :href="route('series.index')" :active="request()->routeIs('series.*')">
                         Series SAP
                     </x-nav-link>
