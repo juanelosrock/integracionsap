@@ -114,6 +114,9 @@ Route::middleware('auth')->group(function () {
     Route::patch('documentos/{documento}/estado', [DocumentoController::class, 'updateEstado'])
         ->middleware('permission:documentos.estado')
         ->name('documentos.estado');
+    Route::post('documentos/{documento}/ingreso', [DocumentoController::class, 'registrarIngreso'])
+        ->middleware('permission:documentos.estado')
+        ->name('documentos.ingreso');
     Route::delete('documentos/{documento}', [DocumentoController::class, 'destroy'])
         ->middleware('permission:documentos.delete')
         ->name('documentos.destroy');

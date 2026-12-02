@@ -22,6 +22,11 @@ class Documento extends Model
         'sap_http_code',
         'sap_respuesta',
         'sap_enviado_at',
+        'mm_documento',
+        'mm_anio',
+        'mm_http_code',
+        'mm_respuesta',
+        'mm_enviado_at',
     ];
 
     protected function casts(): array
@@ -30,6 +35,8 @@ class Documento extends Model
             'fecha'          => 'date',
             'sap_respuesta'  => 'array',
             'sap_enviado_at' => 'datetime',
+            'mm_respuesta'   => 'array',
+            'mm_enviado_at'  => 'datetime',
         ];
     }
 
@@ -45,6 +52,29 @@ class Documento extends Model
         $anio   = now()->year;
         $ultimo = static::whereYear('created_at', $anio)->max('id') ?? 0;
         return 'DOC-' . $anio . '-' . str_pad($ultimo + 1, 4, '0', STR_PAD_LEFT);
+    }
+
+    /**
+     * Nº de pedido de compra que SAP devolvió al integrar el documento (paso 1).
+     */
+    public function getPedidoSapAttribute(): ?string
+    {
+        $pedido = $this->sap_respuesta['PurchaseOrder'] ?? null;
+
+        return $pedido !== null && $pedido !== '' ? (string) $pedido : null;
+    }
+
+    /**
+     * El ingreso de mercancía (paso 2) cuenta como registrado solo si SAP respondió
+     * con éxito y sin un cuerpo de error.
+     */
+    public function ingresoRegistrado(): bool
+    {
+        $codigo = $this->mm_http_code;
+
+        return $codigo !== null
+            && $codigo >= 200 && $codigo < 300
+            && ! isset($this->mm_respuesta['error']);
     }
 
     public function proveedor(): BelongsTo

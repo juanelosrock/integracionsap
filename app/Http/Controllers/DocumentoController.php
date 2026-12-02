@@ -120,7 +120,34 @@ class DocumentoController extends Controller
     public function show(Documento $documento): View
     {
         $documento->load('proveedor', 'items', 'creador');
-        return view('documentos.show', compact('documento'));
+
+        // Vista previa del ingreso de mercancía (paso 2) mientras no esté registrado
+        $ingresoPreview      = null;
+        $ingresoPreviewError = null;
+        if ($documento->pedido_sap && ! $documento->ingresoRegistrado()) {
+            try {
+                $ingresoPreview = app(SapService::class)->construirPayloadIngreso($documento);
+            } catch (\DomainException $e) {
+                $ingresoPreviewError = $e->getMessage();
+            }
+        }
+
+        return view('documentos.show', compact('documento', 'ingresoPreview', 'ingresoPreviewError'));
+    }
+
+    /**
+     * Registra (o reintenta) el ingreso de mercancía del documento en SAP.
+     */
+    public function registrarIngreso(Documento $documento): RedirectResponse
+    {
+        try {
+            $resultado = app(SapService::class)->registrarIngreso($documento);
+        } catch (\Throwable $e) {
+            report($e);
+            $resultado = ['success' => false, 'omitido' => false, 'mensaje' => $e->getMessage()];
+        }
+
+        return back()->with($resultado['success'] ? 'success' : 'error', $resultado['mensaje']);
     }
 
     public function updateEstado(Request $request, Documento $documento): RedirectResponse

@@ -66,6 +66,23 @@
                     @endif
                 </td>
             </tr>
+            @if(!empty($ingreso))
+            <tr>
+                <td class="xl-cell row-num"></td>
+                <td class="xl-cell" colspan="2"
+                    style="background:{{ $ingreso['success'] && !$ingreso['omitido'] ? '#e2efda' : '#fff2cc' }};
+                           color:{{ $ingreso['success'] && !$ingreso['omitido'] ? '#217346' : '#7d6608' }};
+                           font-weight:600; font-size:12px; padding:4px 8px;">
+                    @if($ingreso['success'] && !$ingreso['omitido'])
+                        ✔ &nbsp; Ingreso de mercancía registrado en SAP
+                    @elseif($ingreso['omitido'])
+                        ℹ &nbsp; Sin ingreso de mercancía: no hay cantidades recibidas
+                    @else
+                        ⚠ &nbsp; Ingreso de mercancía pendiente de registro en SAP
+                    @endif
+                </td>
+            </tr>
+            @endif
             <tr><td class="xl-cell row-num">2</td><td class="xl-cell" colspan="2"></td></tr>
             <tr>
                 <td class="xl-cell row-num">3</td>

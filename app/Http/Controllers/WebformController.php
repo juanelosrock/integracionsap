@@ -98,7 +98,19 @@ class WebformController extends Controller
             ]);
         }
 
-        return view('webform.confirmacion', compact('documento', 'sapExito', 'sapMensaje'));
+        // Paso 2: ingreso de mercancía contra el pedido recién integrado. Si falla, el pedido
+        // no se deshace: el documento queda con el ingreso pendiente y se reintenta desde la plataforma.
+        $ingreso = null;
+        if ($sapExito && config('sap.ingreso_automatico')) {
+            try {
+                $ingreso = app(SapService::class)->registrarIngreso($documento);
+            } catch (\Throwable $e) {
+                report($e);
+                $ingreso = ['success' => false, 'omitido' => false, 'mensaje' => $e->getMessage()];
+            }
+        }
+
+        return view('webform.confirmacion', compact('documento', 'sapExito', 'sapMensaje', 'ingreso'));
     }
 
     public function itemsProveedor(Proveedor $proveedor): JsonResponse

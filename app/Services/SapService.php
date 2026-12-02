@@ -5,11 +5,14 @@ namespace App\Services;
 use App\Models\Documento;
 use App\Models\Item;
 use App\Models\Serie;
+use Carbon\Carbon;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 
 class SapService
 {
     private string $url;
+    private string $mmUrl;
     private string $token;
     private string $purchasingOrg;
     private string $purchasingGroup;
@@ -21,6 +24,7 @@ class SapService
     public function __construct()
     {
         $this->url            = config('sap.url');
+        $this->mmUrl          = config('sap.mm_url');
         $this->token          = config('sap.token');
         $this->purchasingOrg  = config('sap.purchasing_org');
         $this->purchasingGroup = config('sap.purchasing_group');
@@ -40,28 +44,7 @@ class SapService
 
         $payload = $this->construirPayload($documento);
 
-        $curl = curl_init();
-
-        curl_setopt_array($curl, [
-            CURLOPT_URL            => $this->url,
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_ENCODING       => '',
-            CURLOPT_MAXREDIRS      => 10,
-            CURLOPT_TIMEOUT        => 30,
-            CURLOPT_FOLLOWLOCATION => true,
-            CURLOPT_HTTP_VERSION   => CURL_HTTP_VERSION_1_1,
-            CURLOPT_CUSTOMREQUEST  => 'POST',
-            CURLOPT_POSTFIELDS     => json_encode($payload),
-            CURLOPT_HTTPHEADER     => [
-                'Content-Type: application/json',
-                'Authorization: Basic ' . $this->token,
-            ],
-        ]);
-
-        $response = curl_exec($curl);
-        $httpCode = curl_getinfo($curl, CURLINFO_HTTP_CODE);
-        $error    = curl_error($curl);
-        curl_close($curl);
+        [$response, $httpCode, $error] = $this->postJson($this->url, $payload);
 
         if ($error) {
             Log::error('SAP cURL error', [
@@ -87,6 +70,247 @@ class SapService
         ];
     }
 
+    /**
+     * POST de un JSON a un endpoint de la integración SAP (compartido por pedido e ingreso).
+     * Retorna [cuerpo de la respuesta, código HTTP, error de cURL].
+     */
+    private function postJson(string $url, array $payload): array
+    {
+        $curl = curl_init();
+
+        curl_setopt_array($curl, [
+            CURLOPT_URL            => $url,
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_ENCODING       => '',
+            CURLOPT_MAXREDIRS      => 10,
+            CURLOPT_TIMEOUT        => 30,
+            CURLOPT_FOLLOWLOCATION => true,
+            CURLOPT_HTTP_VERSION   => CURL_HTTP_VERSION_1_1,
+            CURLOPT_CUSTOMREQUEST  => 'POST',
+            CURLOPT_POSTFIELDS     => json_encode($payload),
+            CURLOPT_HTTPHEADER     => [
+                'Content-Type: application/json',
+                'Authorization: Basic ' . $this->token,
+            ],
+        ]);
+
+        $response = curl_exec($curl);
+        $httpCode = curl_getinfo($curl, CURLINFO_HTTP_CODE);
+        $error    = curl_error($curl);
+        curl_close($curl);
+
+        return [$response, $httpCode, $error];
+    }
+
+    // ── Paso 2: ingreso de mercancía contra el pedido de compra ─────────────
+
+    /** Ayudas en español para errores frecuentes de SAP, por código. */
+    private const AYUDAS_ERROR = [
+        'M7/053' => 'El período contable está cerrado: la fecha de contabilización debe caer en un período abierto.',
+    ];
+
+    /**
+     * Registra en SAP el ingreso de mercancía (Goods Receipt, movimiento 101) del pedido
+     * que ya se integró, usando las cantidades recibidas. Es seguro llamarlo más de una vez:
+     * un ingreso ya registrado no se reenvía, y un bloqueo evita envíos simultáneos.
+     *
+     * @return array{success: bool, omitido: bool, mensaje: string}
+     */
+    public function registrarIngreso(Documento $documento): array
+    {
+        $bloqueo = Cache::lock('ingreso-documento-' . $documento->id, 90);
+
+        if (! $bloqueo->get()) {
+            return ['success' => false, 'omitido' => false, 'mensaje' => 'Ya hay un envío de ingreso en curso para este documento.'];
+        }
+
+        try {
+            $documento->refresh()->load('items');
+
+            return $this->enviarIngreso($documento);
+        } finally {
+            $bloqueo->release();
+        }
+    }
+
+    private function enviarIngreso(Documento $documento): array
+    {
+        if ($documento->ingresoRegistrado()) {
+            return ['success' => true, 'omitido' => true, 'mensaje' => 'El ingreso de mercancía ya estaba registrado en SAP.'];
+        }
+
+        try {
+            $payload = $this->construirPayloadIngreso($documento);
+        } catch (\DomainException $e) {
+            return ['success' => false, 'omitido' => false, 'mensaje' => $e->getMessage()];
+        }
+
+        if (empty($payload['to_MaterialDocumentItem']['results'])) {
+            return ['success' => false, 'omitido' => true, 'mensaje' => 'Ninguna línea tiene cantidad recibida mayor a 0: no se envió ningún ingreso.'];
+        }
+
+        [$response, $httpCode, $error] = $this->postJson($this->mmUrl, $payload);
+
+        if ($error) {
+            Log::error('SAP cURL error (ingreso de mercancía)', ['documento' => $documento->numero, 'error' => $error]);
+
+            $documento->update(['mm_http_code' => 0, 'mm_respuesta' => ['error' => $error], 'mm_enviado_at' => now()]);
+
+            return [
+                'success' => false,
+                'omitido' => false,
+                'mensaje' => "Error de conexión con SAP: {$error}. Si fue un tiempo de espera, confirma en SAP que el ingreso no se registró antes de reintentar.",
+            ];
+        }
+
+        $decoded  = json_decode($response, true) ?? ['raw' => $response];
+        $exito    = $httpCode >= 200 && $httpCode < 300 && ! isset($decoded['error']);
+        $material = $exito ? self::extraerDocumentoMaterial($decoded) : ['documento' => null, 'anio' => null];
+
+        Log::info('SAP ingreso de mercancía enviado', [
+            'documento' => $documento->numero,
+            'http_code' => $httpCode,
+            'response'  => $decoded,
+        ]);
+
+        $documento->update([
+            'mm_documento'  => $material['documento'],
+            'mm_anio'       => $material['anio'],
+            'mm_http_code'  => $httpCode,
+            'mm_respuesta'  => $decoded,
+            'mm_enviado_at' => now(),
+        ]);
+
+        $detalle = $material['documento'] ? " (documento de material {$material['documento']}/{$material['anio']})" : '';
+
+        return [
+            'success' => $exito,
+            'omitido' => false,
+            'mensaje' => $exito
+                ? "Ingreso de mercancía registrado en SAP{$detalle}."
+                : self::mensajeError($decoded, $httpCode),
+        ];
+    }
+
+    /**
+     * Arma el ingreso de mercancía (código 01, movimiento 101) con las posiciones del pedido
+     * que SAP devolvió en el paso 1 y las cantidades recibidas del documento.
+     * Las líneas sin cantidad recibida se omiten, pero conservan su posición del pedido.
+     *
+     * @throws \DomainException si el documento no tiene pedido en SAP o sus líneas no coinciden con él
+     */
+    public function construirPayloadIngreso(Documento $documento, ?Carbon $fecha = null): array
+    {
+        $pedido     = $documento->pedido_sap;
+        $posiciones = $documento->sap_respuesta['_PurchaseOrderItem'] ?? [];
+
+        if (! $pedido || empty($posiciones)) {
+            throw new \DomainException('El documento no tiene un pedido de compra en SAP: primero hay que integrar el pedido.');
+        }
+
+        $items = $documento->items->sortBy('id')->values();
+
+        if ($items->count() !== count($posiciones)) {
+            throw new \DomainException('Las líneas del documento no coinciden con las posiciones del pedido en SAP.');
+        }
+
+        $lineas = [];
+        foreach ($items as $i => $item) {
+            $recibido = (float) $item->recibido;
+            if ($item->recibido === null || $recibido <= 0) {
+                continue;
+            }
+
+            $posicion = $posiciones[$i];
+
+            $lineas[] = [
+                'Plant'                   => $posicion['Plant'],
+                'StorageLocation'         => $posicion['StorageLocation'],
+                'GoodsMovementType'       => '101',
+                'PurchaseOrder'           => $pedido,
+                'PurchaseOrderItem'       => $posicion['PurchaseOrderItem'],
+                'Material'                => $posicion['Material'],
+                'QuantityInEntryUnit'     => $this->cantidadSap($recibido),
+                'GoodsMovementRefDocType' => 'B',
+                'EntryUnit'               => $posicion['PurchaseOrderQuantityUnit'],
+            ];
+        }
+
+        // SAP solo acepta períodos abiertos: se contabiliza con la fecha de hoy (hora de Bogotá)
+        $fecha ??= Carbon::now('America/Bogota');
+
+        return [
+            'PostingDate'             => $fecha->format('Y-m-d') . 'T00:00:00',
+            'GoodsMovementCode'       => '01',
+            'ReferenceDocument'       => $pedido,
+            'to_MaterialDocumentItem' => ['results' => $lineas],
+        ];
+    }
+
+    /** Cantidad como texto con punto decimal y sin ceros sobrantes ("12", "1.5", "0.005"). */
+    private function cantidadSap(float $cantidad): string
+    {
+        $texto = rtrim(rtrim(number_format($cantidad, 3, '.', ''), '0'), '.');
+
+        return $texto === '' ? '0' : $texto;
+    }
+
+    /**
+     * Número y año del documento de material de una respuesta exitosa. Tolera la respuesta
+     * con envoltorio OData V2 ({"d": {...}}) y sin él.
+     *
+     * @return array{documento: ?string, anio: ?string}
+     */
+    public static function extraerDocumentoMaterial(array $respuesta): array
+    {
+        $datos = is_array($respuesta['d'] ?? null) ? $respuesta['d'] : $respuesta;
+
+        return [
+            'documento' => isset($datos['MaterialDocument']) ? (string) $datos['MaterialDocument'] : null,
+            'anio'      => isset($datos['MaterialDocumentYear']) ? (string) $datos['MaterialDocumentYear'] : null,
+        ];
+    }
+
+    /**
+     * Mensaje legible de una respuesta de error de SAP (formato OData: error.code,
+     * error.message.value y error.innererror.errordetails[]).
+     */
+    public static function mensajeError(array $respuesta, int $httpCode): string
+    {
+        $porDefecto = "SAP respondió con código HTTP {$httpCode}.";
+        $error      = $respuesta['error'] ?? null;
+
+        // fallo de conexión: se guarda el texto del error de cURL, no una respuesta de SAP
+        if (is_string($error) && $error !== '') {
+            return "Error de conexión con SAP: {$error}";
+        }
+
+        if (! is_array($error)) {
+            return $porDefecto;
+        }
+
+        $codigo = $error['code'] ?? null;
+        $texto  = is_array($error['message'] ?? null)
+            ? (string) ($error['message']['value'] ?? '')
+            : (string) ($error['message'] ?? '');
+
+        $detalles = collect($error['innererror']['errordetails'] ?? [])
+            ->pluck('message')->filter()->unique()
+            ->reject(fn($m) => $m === $texto)->values();
+
+        $mensaje = trim(($codigo ? "[{$codigo}] " : '') . $texto);
+        if ($mensaje === '') {
+            return $porDefecto;
+        }
+
+        if ($detalles->isNotEmpty()) {
+            $mensaje .= ' — ' . $detalles->implode('; ');
+        }
+
+        $ayuda = self::AYUDAS_ERROR[$codigo] ?? null;
+
+        return $ayuda ? "{$mensaje}. {$ayuda}" : $mensaje;
+    }
     public function construirPayload(Documento $documento): array
     {
         // Buscar StorageLocation en series usando los 3 primeros caracteres del codigo_tienda

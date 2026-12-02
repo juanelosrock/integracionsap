@@ -143,6 +143,101 @@
                 </div>
             </div>
 
+            {{-- INGRESO DE MERCANCÍA (paso 2) --}}
+            @php
+                $registrado = $documento->ingresoRegistrado();
+                $conError   = $documento->mm_enviado_at && ! $registrado;
+            @endphp
+            <div class="bg-white dark:bg-gray-800 shadow-sm sm:rounded-lg p-6">
+                <div class="flex items-center justify-between mb-4">
+                    <h3 class="text-base font-semibold text-gray-900 dark:text-gray-100">
+                        Ingreso de mercancía <span class="text-xs font-normal text-gray-400">(paso 2)</span>
+                    </h3>
+                    @if($registrado)
+                        <span class="px-3 py-1 text-xs font-bold rounded-full bg-green-100 text-green-800">Registrado en SAP</span>
+                    @elseif($conError)
+                        <span class="px-3 py-1 text-xs font-bold rounded-full bg-red-100 text-red-800">Con error</span>
+                    @else
+                        <span class="px-3 py-1 text-xs font-bold rounded-full bg-amber-100 text-amber-800">Pendiente</span>
+                    @endif
+                </div>
+
+                @if(session('error'))
+                    <div class="mb-4 p-3 bg-red-100 border border-red-400 text-red-800 rounded text-sm">
+                        {{ session('error') }}
+                    </div>
+                @endif
+
+                @if(! $documento->pedido_sap)
+                    <p class="text-sm text-gray-500">
+                        Este documento aún no tiene un pedido de compra en SAP. El ingreso se registra
+                        después de que el pedido se integre correctamente.
+                    </p>
+                @else
+                    <dl class="grid grid-cols-1 sm:grid-cols-3 gap-4 text-sm mb-4">
+                        <div>
+                            <dt class="text-xs uppercase text-gray-500">Pedido de compra SAP</dt>
+                            <dd class="font-mono font-semibold text-gray-900 dark:text-gray-100">{{ $documento->pedido_sap }}</dd>
+                        </div>
+                        <div>
+                            <dt class="text-xs uppercase text-gray-500">Documento de material</dt>
+                            <dd class="font-mono font-semibold text-gray-900 dark:text-gray-100">
+                                {{ $documento->mm_documento ? $documento->mm_documento . ' / ' . $documento->mm_anio : '—' }}
+                            </dd>
+                        </div>
+                        <div>
+                            <dt class="text-xs uppercase text-gray-500">Último intento</dt>
+                            <dd class="text-gray-900 dark:text-gray-100">
+                                {{ $documento->mm_enviado_at ? $documento->mm_enviado_at->format('d/m/Y H:i:s') : '—' }}
+                            </dd>
+                        </div>
+                    </dl>
+
+                    @if($conError)
+                        <div class="mb-4 p-3 bg-red-50 border border-red-300 text-red-800 rounded text-sm">
+                            {{ \App\Services\SapService::mensajeError($documento->mm_respuesta ?? [], (int) $documento->mm_http_code) }}
+                        </div>
+                    @endif
+
+                    @if(! $registrado)
+                        @can('documentos.estado')
+                            <form method="POST" action="{{ route('documentos.ingreso', $documento) }}"
+                                  onsubmit="return confirm('¿Registrar el ingreso de mercancía en SAP?\n\nSe contabilizarán las cantidades recibidas con la fecha de hoy y no se puede deshacer desde aquí.')">
+                                @csrf
+                                <button type="submit"
+                                        class="px-4 py-2 bg-indigo-600 text-white rounded hover:bg-indigo-700 text-sm">
+                                    {{ $conError ? 'Reintentar ingreso en SAP' : 'Registrar ingreso en SAP' }}
+                                </button>
+                            </form>
+                        @endcan
+
+                        <details class="mt-4">
+                            <summary class="text-xs text-gray-500 cursor-pointer">Ver lo que se enviaría a SAP</summary>
+                            @if($ingresoPreviewError)
+                                <p class="mt-2 text-sm text-amber-700">{{ $ingresoPreviewError }}</p>
+                            @elseif($ingresoPreview)
+                                @if(empty($ingresoPreview['to_MaterialDocumentItem']['results']))
+                                    <p class="mt-2 text-sm text-amber-700">
+                                        Ninguna línea tiene cantidad recibida mayor a 0: no se enviaría ningún ingreso.
+                                    </p>
+                                @else
+                                    <pre class="mt-2 bg-gray-900 text-green-300 text-xs font-mono p-4 rounded overflow-x-auto whitespace-pre-wrap break-all">{{ json_encode($ingresoPreview, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) }}</pre>
+                                @endif
+                            @endif
+                        </details>
+                    @endif
+
+                    @if($documento->mm_respuesta)
+                        <details class="mt-4">
+                            <summary class="text-xs text-gray-500 cursor-pointer">
+                                Respuesta de SAP (HTTP {{ $documento->mm_http_code }})
+                            </summary>
+                            <pre class="mt-2 bg-gray-900 text-green-300 text-xs font-mono p-4 rounded overflow-x-auto whitespace-pre-wrap break-all">{{ json_encode($documento->mm_respuesta, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE) }}</pre>
+                        </details>
+                    @endif
+                @endif
+            </div>
+
             {{-- RESPUESTA SAP --}}
             @if($documento->sap_enviado_at)
             <div class="bg-white dark:bg-gray-800 shadow-sm sm:rounded-lg p-6">
