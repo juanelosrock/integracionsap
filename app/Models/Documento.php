@@ -25,6 +25,7 @@ class Documento extends Model
         'mm_documento',
         'mm_anio',
         'mm_http_code',
+        'mm_payload',
         'mm_respuesta',
         'mm_enviado_at',
     ];
@@ -35,6 +36,7 @@ class Documento extends Model
             'fecha'          => 'date',
             'sap_respuesta'  => 'array',
             'sap_enviado_at' => 'datetime',
+            'mm_payload'     => 'array',
             'mm_respuesta'   => 'array',
             'mm_enviado_at'  => 'datetime',
         ];

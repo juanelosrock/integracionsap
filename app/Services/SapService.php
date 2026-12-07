@@ -149,6 +149,10 @@ class SapService
             return ['success' => false, 'omitido' => true, 'mensaje' => 'Ninguna línea tiene cantidad mayor a 0: no se envió ningún ingreso.'];
         }
 
+        // Evidencia: el JSON se guarda ANTES de enviarlo, así queda registrado qué se intentó
+        // enviar aunque SAP no responda. Si esto falla, el ingreso no llega a salir hacia SAP.
+        $documento->update(['mm_payload' => $payload]);
+
         [$response, $httpCode, $error] = $this->postJson($this->mmUrl, $payload);
 
         if ($error) {

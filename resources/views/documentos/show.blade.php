@@ -227,6 +227,15 @@
                         </details>
                     @endif
 
+                    @if($documento->mm_payload)
+                        <details class="mt-4">
+                            <summary class="text-xs text-gray-500 cursor-pointer">
+                                Lo que se envió a SAP en el último intento
+                            </summary>
+                            <pre class="mt-2 bg-gray-900 text-green-300 text-xs font-mono p-4 rounded overflow-x-auto whitespace-pre-wrap break-all">{{ json_encode($documento->mm_payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) }}</pre>
+                        </details>
+                    @endif
+
                     @if($documento->mm_respuesta)
                         <details class="mt-4">
                             <summary class="text-xs text-gray-500 cursor-pointer">
