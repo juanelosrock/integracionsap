@@ -76,7 +76,7 @@
                     @if($ingreso['success'] && !$ingreso['omitido'])
                         ✔ &nbsp; Ingreso de mercancía registrado en SAP
                     @elseif($ingreso['omitido'])
-                        ℹ &nbsp; Sin ingreso de mercancía: no hay cantidades recibidas
+                        ℹ &nbsp; Sin ingreso de mercancía: no hay cantidades para ingresar
                     @else
                         ⚠ &nbsp; Ingreso de mercancía pendiente de registro en SAP
                     @endif

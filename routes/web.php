@@ -124,6 +124,7 @@ Route::middleware('auth')->group(function () {
     // SAP API Tester
     Route::get('/sap/test', [SapTestController::class, 'index'])->name('sap.test');
     Route::get('/sap/test/payload/{documento}', [SapTestController::class, 'payload'])->name('sap.test.payload');
+    Route::get('/sap/test/ingreso/{documento}', [SapTestController::class, 'payloadIngreso'])->name('sap.test.ingreso');
     Route::post('/sap/test/enviar', [SapTestController::class, 'enviar'])->name('sap.test.enviar');
 
     // Items SAP (BD remota, solo lectura)

@@ -111,7 +111,7 @@ class SapService
 
     /**
      * Registra en SAP el ingreso de mercancía (Goods Receipt, movimiento 101) del pedido
-     * que ya se integró, usando las cantidades recibidas. Es seguro llamarlo más de una vez:
+     * que ya se integró, usando las cantidades del pedido. Es seguro llamarlo más de una vez:
      * un ingreso ya registrado no se reenvía, y un bloqueo evita envíos simultáneos.
      *
      * @return array{success: bool, omitido: bool, mensaje: string}
@@ -146,7 +146,7 @@ class SapService
         }
 
         if (empty($payload['to_MaterialDocumentItem']['results'])) {
-            return ['success' => false, 'omitido' => true, 'mensaje' => 'Ninguna línea tiene cantidad recibida mayor a 0: no se envió ningún ingreso.'];
+            return ['success' => false, 'omitido' => true, 'mensaje' => 'Ninguna línea tiene cantidad mayor a 0: no se envió ningún ingreso.'];
         }
 
         [$response, $httpCode, $error] = $this->postJson($this->mmUrl, $payload);
@@ -194,8 +194,9 @@ class SapService
 
     /**
      * Arma el ingreso de mercancía (código 01, movimiento 101) con las posiciones del pedido
-     * que SAP devolvió en el paso 1 y las cantidades recibidas del documento.
-     * Las líneas sin cantidad recibida se omiten, pero conservan su posición del pedido.
+     * que SAP devolvió en el paso 1 y la cantidad de cada línea del documento (la misma del
+     * pedido de compra; el campo "recibido" no interviene).
+     * Las líneas sin cantidad mayor a 0 se omiten, pero conservan su posición del pedido.
      *
      * @throws \DomainException si el documento no tiene pedido en SAP o sus líneas no coinciden con él
      */
@@ -216,8 +217,9 @@ class SapService
 
         $lineas = [];
         foreach ($items as $i => $item) {
-            $recibido = (float) $item->recibido;
-            if ($item->recibido === null || $recibido <= 0) {
+            // Siempre se usa la cantidad del pedido; "recibido" se reserva para otro proceso.
+            $cantidad = (float) $item->cantidad;
+            if ($cantidad <= 0) {
                 continue;
             }
 
@@ -230,7 +232,7 @@ class SapService
                 'PurchaseOrder'           => $pedido,
                 'PurchaseOrderItem'       => $posicion['PurchaseOrderItem'],
                 'Material'                => $posicion['Material'],
-                'QuantityInEntryUnit'     => $this->cantidadSap($recibido),
+                'QuantityInEntryUnit'     => $this->cantidadSap($cantidad),
                 'GoodsMovementRefDocType' => 'B',
                 'EntryUnit'               => $posicion['PurchaseOrderQuantityUnit'],
             ];

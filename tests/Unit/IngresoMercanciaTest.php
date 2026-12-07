@@ -26,14 +26,17 @@ class IngresoMercanciaTest extends TestCase
         ];
     }
 
-    /** @param array<int, float|null> $recibidos */
-    private function documento(array $recibidos, ?string $pedido = '4500047250'): Documento
+    /**
+     * @param array<int, float|null> $cantidades cantidad de cada línea (la que va a SAP)
+     * @param array<int, float|null> $recibidos  "recibido" de cada línea (no debe influir en el ingreso)
+     */
+    private function documento(array $cantidades, ?string $pedido = '4500047250', array $recibidos = []): Documento
     {
         $items = collect();
         $posiciones = [];
 
-        foreach ($recibidos as $i => $recibido) {
-            $items->push(new DocumentoItem(['recibido' => $recibido]));
+        foreach ($cantidades as $i => $cantidad) {
+            $items->push(new DocumentoItem(['cantidad' => $cantidad, 'recibido' => $recibidos[$i] ?? null]));
             $posiciones[] = $this->posicion((string) (($i + 1) * 10), 'MAT' . ($i + 1));
         }
 
@@ -84,7 +87,18 @@ class IngresoMercanciaTest extends TestCase
         $this->assertSame('30', $lineas[1]['QuantityInEntryUnit']);
     }
 
-    public function test_omite_las_lineas_sin_recibido_pero_conserva_la_posicion_del_pedido(): void
+    public function test_el_ingreso_usa_la_cantidad_y_nunca_el_recibido(): void
+    {
+        $payload = $this->servicio()->construirPayloadIngreso(
+            $this->documento([12, 30, 8], '4500047250', [10, null, 99])
+        );
+
+        $lineas = $payload['to_MaterialDocumentItem']['results'];
+        $this->assertSame(['12', '30', '8'], array_column($lineas, 'QuantityInEntryUnit'));
+        $this->assertSame(['10', '20', '30'], array_column($lineas, 'PurchaseOrderItem'));
+    }
+
+    public function test_omite_las_lineas_sin_cantidad_pero_conserva_la_posicion_del_pedido(): void
     {
         $payload = $this->servicio()->construirPayloadIngreso($this->documento([5, null, 0, 7]));
 
@@ -93,9 +107,10 @@ class IngresoMercanciaTest extends TestCase
         $this->assertSame(['MAT1', 'MAT4'], array_column($lineas, 'Material'));
     }
 
-    public function test_si_ninguna_linea_tiene_recibido_el_ingreso_queda_sin_lineas(): void
+    public function test_si_ninguna_linea_tiene_cantidad_el_ingreso_queda_sin_lineas(): void
     {
-        $payload = $this->servicio()->construirPayloadIngreso($this->documento([null, 0]));
+        // aunque haya "recibido", sin cantidad no hay nada que ingresar
+        $payload = $this->servicio()->construirPayloadIngreso($this->documento([null, 0], '4500047250', [5, 5]));
 
         $this->assertSame([], $payload['to_MaterialDocumentItem']['results']);
     }

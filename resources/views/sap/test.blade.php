@@ -159,6 +159,24 @@
     .json-bool   { color:#c084fc; }
     .json-null   { color:#94a3b8; }
 
+    /* ── Selector de paso (1 pedido / 2 ingreso) ── */
+    .step-tabs { display:flex; background:#0f172a; border-bottom:1px solid #334155; }
+    .step-tab {
+        flex:1; padding:8px 10px; font-size:12px; font-weight:700; cursor:pointer;
+        background:transparent; color:#94a3b8; border:none; border-bottom:3px solid transparent;
+    }
+    .step-tab:hover { color:#e2e8f0; }
+    .step-tab.active { color:#fbbf24; border-bottom-color:#f59e0b; background:#1e293b; }
+    .badge-po  { background:#e0e7ff; color:#3730a3; }
+    .badge-ing { background:#dcfce7; color:#166534; }
+    /* En el paso 2 solo los documentos con pedido de SAP pueden recibir ingreso */
+    .tester-wrap[data-paso="2"] .doc-item[data-pedido="0"] { opacity:.45; }
+    .btn-evidencia {
+        margin-left:8px; padding:2px 8px; font-size:11px; font-weight:600; cursor:pointer;
+        background:#334155; color:#e2e8f0; border:1px solid #475569; border-radius:4px;
+    }
+    .btn-evidencia:hover { background:#475569; }
+
     /* ── Panel Gmail ── */
     .gmail-panel {
         width: 300px; min-width:240px; max-width:360px;
@@ -205,7 +223,7 @@
 </style>
 
 <div style="padding:0;">
-<div class="tester-wrap">
+<div class="tester-wrap" data-paso="1">
 
     <!-- ── Panel izquierdo: documentos ── -->
     <div class="panel-docs">
@@ -218,6 +236,7 @@
             <div class="doc-item"
                  data-id="{{ $doc['id'] }}"
                  data-num="{{ $doc['numero'] }}"
+                 data-pedido="{{ $doc['pedido'] ? 1 : 0 }}"
                  onclick="seleccionarDoc({{ $doc['id'] }})">
                 <div class="doc-num">{{ $doc['numero'] }}</div>
                 <div class="doc-meta">
@@ -226,6 +245,12 @@
                 </div>
                 <div style="margin-top:3px;">
                     <span class="badge badge-{{ $doc['estado'] }}">{{ $doc['estado'] }}</span>
+                    @if($doc['pedido'])
+                        <span class="badge badge-po" title="Pedido de compra en SAP">PO {{ $doc['pedido'] }}</span>
+                    @endif
+                    @if($doc['ingreso'])
+                        <span class="badge badge-ing" title="El ingreso de mercancía ya está registrado">Ingreso ✔</span>
+                    @endif
                 </div>
             </div>
             @endforeach
@@ -234,9 +259,17 @@
 
     <!-- ── Panel central: editor ── -->
     <div class="panel-editor">
+        <div class="step-tabs">
+            <button type="button" class="step-tab active" id="step-1" onclick="cambiarPaso(1)">
+                1 · Pedido de compra
+            </button>
+            <button type="button" class="step-tab" id="step-2" onclick="cambiarPaso(2)">
+                2 · Ingreso de mercancía
+            </button>
+        </div>
         <div class="panel-editor-header">
             <span class="method-badge">POST</span>
-            <span class="url-text" title="{{ config('sap.url') }}">{{ config('sap.url') }}</span>
+            <span class="url-text" id="url-text" title="{{ config('sap.url') }}">{{ config('sap.url') }}</span>
         </div>
         <div class="toolbar">
             <button class="btn btn-send" id="btn-send" onclick="enviarRequest()" disabled>
@@ -245,7 +278,7 @@
             <button class="btn btn-secondary" onclick="formatearJson()">
                 { } Formatear
             </button>
-            <button class="btn btn-secondary" onclick="copiarJson()">
+            <button class="btn btn-secondary" onclick="copiarJson(this)">
                 ⎘ Copiar
             </button>
             <button class="btn btn-danger" onclick="limpiarEditor()" title="Limpiar">
@@ -294,10 +327,16 @@
             <div class="spinner" id="spinner"></div>
             <span class="status-pill status-0" id="status-pill">—</span>
             <span id="time-label" style="color:#64748b; font-size:11px; margin-left:auto;"></span>
+            <button type="button" class="btn-evidencia" onclick="copiarEvidencia(this)"
+                    title="Copia la solicitud y la respuesta completas para compartirlas">
+                ⎘ Evidencia
+            </button>
         </div>
         <div class="response-tabs">
             <div class="response-tab active" onclick="switchTab('body', this)">Body</div>
             <div class="response-tab" onclick="switchTab('pretty', this)">Pretty</div>
+            <div class="response-tab" onclick="switchTab('request', this)" title="Lo que se envió: URL, cabeceras y JSON">Solicitud</div>
+            <div class="response-tab" onclick="switchTab('headers', this)" title="Cabeceras que devolvió SAP">Cabeceras</div>
         </div>
         <div class="response-body empty" id="response-body">
             Esperando solicitud...
@@ -308,12 +347,18 @@
 </div>
 
 <script>
-const PAYLOAD_URL = '{{ route("sap.test.payload", ":id") }}';
-const ENVIAR_URL  = '{{ route("sap.test.enviar") }}';
-const CSRF        = '{{ csrf_token() }}';
+const PAYLOAD_URL         = '{{ route("sap.test.payload", ":id") }}';
+const INGRESO_PAYLOAD_URL = '{{ route("sap.test.ingreso", ":id") }}';
+const ENVIAR_URL          = '{{ route("sap.test.enviar") }}';
+const CSRF                = '{{ csrf_token() }}';
+// URL de SAP de cada paso (la que se muestra arriba del editor)
+const URLS = { 1: @json(config('sap.url')), 2: @json(config('sap.mm_url')) };
 
 let currentTab = 'body';
 let lastResponse = null;
+let lastSentAt = null;
+let pasoActual = 1;   // 1 = pedido de compra, 2 = ingreso de mercancía
+let docActual = null; // documento seleccionado
 
 // ── Buscar documentos ──────────────────────────────────────────────
 document.getElementById('doc-search').addEventListener('input', function () {
@@ -329,24 +374,73 @@ async function seleccionarDoc(id) {
         el.classList.toggle('active', parseInt(el.dataset.id) === id);
     });
 
+    docActual = id;
+    await cargarPayload(id);
+}
+
+// ── Cargar en el editor el JSON del paso activo para un documento ──
+async function cargarPayload(id) {
+    const editor = document.getElementById('json-editor');
+    const label  = document.getElementById('doc-label');
+
     document.getElementById('btn-send').disabled = true;
-    document.getElementById('doc-label').textContent = 'Cargando...';
+    label.style.color = '';
+    label.textContent = 'Cargando...';
 
     try {
-        const url = PAYLOAD_URL.replace(':id', id);
-        const res = await fetch(url, {
+        const base = pasoActual === 2 ? INGRESO_PAYLOAD_URL : PAYLOAD_URL;
+        const res  = await fetch(base.replace(':id', id), {
             headers: { 'Accept': 'application/json', 'X-CSRF-TOKEN': CSRF }
         });
         const data = await res.json();
+        const doc  = data.documento ?? {};
 
-        const json = JSON.stringify(data.payload, null, 2);
-        document.getElementById('json-editor').value = json;
-        document.getElementById('doc-label').textContent =
-            `${data.documento.numero} · ${data.documento.proveedor ?? ''} · ${data.documento.items_count} items`;
+        // El documento no se puede armar para este paso (p. ej. el ingreso sin pedido en SAP)
+        if (!res.ok || data.error) {
+            editor.value = '';
+            label.style.color = '#dc2626';
+            label.textContent = `${doc.numero ?? ''} · ${data.error ?? 'Error al cargar'}`;
+            validarJson();
+            return;
+        }
+
+        editor.value = JSON.stringify(data.payload, null, 2);
+
+        let texto = `${doc.numero} · ${doc.proveedor ?? ''} · ${doc.items_count} items`;
+        if (pasoActual === 2) {
+            texto += ` · PO ${doc.pedido_sap}`;
+            if (doc.ingreso_registrado) {
+                texto += ` · ⚠ YA TIENE INGRESO ${doc.mm_documento ?? ''}: enviar de nuevo lo duplicaría en SAP`;
+                label.style.color = '#b45309';
+            }
+        }
+        label.textContent = texto;
+
         document.getElementById('btn-send').disabled = false;
         validarJson();
     } catch (e) {
-        document.getElementById('doc-label').textContent = 'Error al cargar';
+        label.style.color = '#dc2626';
+        label.textContent = 'Error al cargar';
+    }
+}
+
+// ── Cambiar entre paso 1 (pedido) y paso 2 (ingreso) ───────────────
+function cambiarPaso(n) {
+    if (n === pasoActual) return;
+    pasoActual = n;
+
+    document.querySelector('.tester-wrap').dataset.paso = n;
+    document.getElementById('step-1').classList.toggle('active', n === 1);
+    document.getElementById('step-2').classList.toggle('active', n === 2);
+
+    const url = document.getElementById('url-text');
+    url.textContent = URLS[n];
+    url.title = URLS[n];
+
+    setResponseEmpty();
+
+    if (docActual) {
+        cargarPayload(docActual);
     }
 }
 
@@ -390,19 +484,59 @@ function formatearJson() {
 }
 
 // ── Copiar JSON ────────────────────────────────────────────────────
-function copiarJson() {
+function copiarJson(btn) {
     const val = document.getElementById('json-editor').value;
     navigator.clipboard.writeText(val).then(() => {
-        const btn = document.querySelector('.btn-secondary');
         btn.textContent = '✓ Copiado';
         setTimeout(() => { btn.textContent = '⎘ Copiar'; }, 1500);
     });
 }
 
+// ── Copiar evidencia: solicitud + respuesta completas, listas para compartir ──
+function copiarEvidencia(btn) {
+    if (!lastResponse) { alert('Primero envía una solicitud.'); return; }
+
+    const d = lastResponse;
+    const nombrePaso = d.paso === 2 ? 'Paso 2 — Ingreso de mercancía' : 'Paso 1 — Pedido de compra';
+
+    const partes = [
+        `=== SAP Tester · ${nombrePaso} ===`,
+        `Enviado: ${(lastSentAt ?? new Date()).toLocaleString('es-CO')}`,
+        `Documento: ${document.getElementById('doc-label').textContent}`,
+        '',
+        '--- SOLICITUD ---',
+        textoSolicitud(d),
+        '',
+        `--- RESPUESTA (HTTP ${d.http_code || 'sin respuesta'} · ${d.time_ms ?? '?'} ms) ---`,
+    ];
+
+    if (d.error) partes.push(`Error de conexión: ${d.error}`);
+    if ((d.headers ?? []).length) partes.push(d.headers.join('\n'), '');
+    if (d.raw) partes.push(d.raw);
+
+    navigator.clipboard.writeText(partes.join('\n')).then(() => {
+        btn.textContent = '✓ Copiado';
+        setTimeout(() => { btn.textContent = '⎘ Evidencia'; }, 1500);
+    });
+}
+
+// Lo que se envió, como en un cliente HTTP: línea de solicitud, cabeceras y cuerpo
+function textoSolicitud(d) {
+    const r = d.request;
+    if (!r) return '(sin datos de la solicitud)';
+
+    let cuerpo = r.body;
+    try { cuerpo = JSON.stringify(JSON.parse(r.body), null, 2); } catch (e) { /* se deja tal cual */ }
+
+    return `${r.method} ${r.url}\n${r.headers.join('\n')}\n\n${cuerpo}`;
+}
+
 // ── Limpiar editor ─────────────────────────────────────────────────
 function limpiarEditor() {
+    docActual = null;
     document.getElementById('json-editor').value = '';
     document.getElementById('btn-send').disabled = true;
+    document.getElementById('doc-label').style.color = '';
     document.getElementById('doc-label').textContent = 'Selecciona un documento →';
     document.querySelectorAll('.doc-item').forEach(el => el.classList.remove('active'));
     validarJson();
@@ -415,6 +549,13 @@ async function enviarRequest() {
     // Validar JSON antes de enviar
     try { JSON.parse(payload); }
     catch(e) { alert('El JSON no es válido: ' + e.message); return; }
+
+    // El ingreso crea un documento de material real en SAP: se pide confirmación
+    if (pasoActual === 2 && !confirm(
+        '¿Enviar el ingreso de mercancía a SAP?\n\n' +
+        'Si SAP lo acepta se crea un documento de material real y no se puede deshacer desde aquí.\n' +
+        'Este envío NO queda registrado en el documento de la plataforma.'
+    )) return;
 
     const btnSend = document.getElementById('btn-send');
     const spinner = document.getElementById('spinner');
@@ -433,11 +574,12 @@ async function enviarRequest() {
                 'Accept': 'application/json',
                 'X-CSRF-TOKEN': CSRF,
             },
-            body: JSON.stringify({ payload }),
+            body: JSON.stringify({ payload, paso: pasoActual }),
         });
 
         const data = await res.json();
         lastResponse = data;
+        lastSentAt = new Date();
         const elapsed = Date.now() - t0;
 
         // Status pill
@@ -479,6 +621,10 @@ function renderResponse(data) {
         const el = document.getElementById('response-body');
         el.innerHTML = html;
         el.className = 'response-body';
+    } else if (currentTab === 'request') {
+        mostrarTexto(textoSolicitud(data));
+    } else if (currentTab === 'headers') {
+        mostrarTexto((data.headers ?? []).join('\n') || '(SAP no devolvió cabeceras)');
     } else {
         const raw = typeof data.response === 'string'
             ? data.response

@@ -23,6 +23,8 @@ class SapTestController extends Controller
                 'proveedor'    => $d->proveedor?->nombre,
                 'codigo_tienda'=> $d->codigo_tienda,
                 'fecha'        => $d->fecha?->format('d/m/Y'),
+                'pedido'       => $d->pedido_sap,
+                'ingreso'      => $d->ingresoRegistrado(),
             ]);
 
         return view('sap.test', compact('documentos'));
@@ -52,16 +54,49 @@ class SapTestController extends Controller
     }
 
     /**
-     * Envía un JSON personalizado a la API SAP.
+     * Genera el JSON del ingreso de mercancía (paso 2) para un documento, sin enviarlo.
+     * Es el mismo que usa la plataforma: pedido de SAP + cantidades del documento.
+     */
+    public function payloadIngreso(Documento $documento): JsonResponse
+    {
+        $documento->load(['proveedor', 'items']);
+
+        $info = [
+            'numero'             => $documento->numero,
+            'estado'             => $documento->estado,
+            'proveedor'          => $documento->proveedor?->nombre,
+            'codigo_tienda'      => $documento->codigo_tienda,
+            'fecha'              => $documento->fecha?->format('d/m/Y'),
+            'items_count'        => $documento->items->count(),
+            'pedido_sap'         => $documento->pedido_sap,
+            'ingreso_registrado' => $documento->ingresoRegistrado(),
+            'mm_documento'       => $documento->mm_documento
+                ? $documento->mm_documento . '/' . $documento->mm_anio
+                : null,
+        ];
+
+        try {
+            $payload = app(SapService::class)->construirPayloadIngreso($documento);
+        } catch (\DomainException $e) {
+            return response()->json(['documento' => $info, 'error' => $e->getMessage()], 422);
+        }
+
+        return response()->json(['documento' => $info, 'payload' => $payload]);
+    }
+
+    /**
+     * Envía un JSON personalizado a la API SAP: el pedido de compra (paso 1, por defecto)
+     * o el ingreso de mercancía (paso 2). Es un envío crudo: no modifica el documento.
      */
     public function enviar(Request $request): JsonResponse
     {
         $request->validate([
             'payload' => ['required', 'string'],
+            'paso'    => ['nullable', 'in:1,2'],
         ]);
 
         // Validar que el payload sea JSON válido
-        $decoded = json_decode($request->payload, true);
+        json_decode($request->payload, true);
         if (json_last_error() !== JSON_ERROR_NONE) {
             return response()->json([
                 'success'  => false,
@@ -69,8 +104,19 @@ class SapTestController extends Controller
             ], 422);
         }
 
-        $url   = config('sap.url');
-        $token = config('sap.token');
+        $paso = (int) $request->input('paso', 1);
+        $url  = $paso === 2 ? config('sap.mm_url') : config('sap.url');
+
+        return response()->json(['paso' => $paso] + $this->postear($url, $request->payload));
+    }
+
+    /**
+     * POST del JSON tal cual a la URL indicada. Devuelve el resultado junto con la
+     * solicitud enviada (sin el token) y las cabeceras de la respuesta, como evidencia.
+     */
+    private function postear(string $url, string $body): array
+    {
+        $cabeceras = [];
 
         $curl = curl_init();
         curl_setopt_array($curl, [
@@ -82,11 +128,20 @@ class SapTestController extends Controller
             CURLOPT_FOLLOWLOCATION => true,
             CURLOPT_HTTP_VERSION   => CURL_HTTP_VERSION_1_1,
             CURLOPT_CUSTOMREQUEST  => 'POST',
-            CURLOPT_POSTFIELDS     => $request->payload,
+            CURLOPT_POSTFIELDS     => $body,
             CURLOPT_HTTPHEADER     => [
                 'Content-Type: application/json',
-                'Authorization: Basic ' . $token,
+                'Authorization: Basic ' . config('sap.token'),
             ],
+            CURLOPT_HEADERFUNCTION => function ($ch, string $linea) use (&$cabeceras) {
+                $largo = strlen($linea);
+                $linea = trim($linea);
+                if ($linea !== '') {
+                    $cabeceras[] = $linea;
+                }
+
+                return $largo;
+            },
         ]);
 
         $response  = curl_exec($curl);
@@ -95,23 +150,40 @@ class SapTestController extends Controller
         $totalTime = curl_getinfo($curl, CURLINFO_TOTAL_TIME);
         curl_close($curl);
 
+        // Lo que realmente se envió; el token nunca se devuelve al navegador
+        $solicitud = [
+            'method'  => 'POST',
+            'url'     => $url,
+            'headers' => [
+                'Content-Type: application/json',
+                'Authorization: Basic ******** (token configurado en el servidor)',
+            ],
+            'body'    => $body,
+        ];
+
         if ($curlError) {
-            return response()->json([
+            return [
                 'success'   => false,
                 'http_code' => 0,
                 'error'     => $curlError,
                 'response'  => null,
+                'raw'       => null,
+                'headers'   => $cabeceras,
+                'request'   => $solicitud,
                 'time_ms'   => round($totalTime * 1000),
-            ]);
+            ];
         }
 
         $responseDecoded = json_decode($response, true);
 
-        return response()->json([
+        return [
             'success'   => $httpCode >= 200 && $httpCode < 300,
             'http_code' => $httpCode,
             'response'  => $responseDecoded ?? $response,
+            'raw'       => $response,
+            'headers'   => $cabeceras,
+            'request'   => $solicitud,
             'time_ms'   => round($totalTime * 1000),
-        ]);
+        ];
     }
 }

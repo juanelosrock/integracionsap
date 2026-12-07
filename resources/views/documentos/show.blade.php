@@ -202,7 +202,7 @@
                     @if(! $registrado)
                         @can('documentos.estado')
                             <form method="POST" action="{{ route('documentos.ingreso', $documento) }}"
-                                  onsubmit="return confirm('¿Registrar el ingreso de mercancía en SAP?\n\nSe contabilizarán las cantidades recibidas con la fecha de hoy y no se puede deshacer desde aquí.')">
+                                  onsubmit="return confirm('¿Registrar el ingreso de mercancía en SAP?\n\nSe contabilizarán las cantidades del pedido con la fecha de hoy y no se puede deshacer desde aquí.')">
                                 @csrf
                                 <button type="submit"
                                         class="px-4 py-2 bg-indigo-600 text-white rounded hover:bg-indigo-700 text-sm">
@@ -218,7 +218,7 @@
                             @elseif($ingresoPreview)
                                 @if(empty($ingresoPreview['to_MaterialDocumentItem']['results']))
                                     <p class="mt-2 text-sm text-amber-700">
-                                        Ninguna línea tiene cantidad recibida mayor a 0: no se enviaría ningún ingreso.
+                                        Ninguna línea tiene cantidad mayor a 0: no se enviaría ningún ingreso.
                                     </p>
                                 @else
                                     <pre class="mt-2 bg-gray-900 text-green-300 text-xs font-mono p-4 rounded overflow-x-auto whitespace-pre-wrap break-all">{{ json_encode($ingresoPreview, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) }}</pre>
