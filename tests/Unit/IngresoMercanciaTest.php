@@ -190,6 +190,44 @@ class IngresoMercanciaTest extends TestCase
         $this->assertSame(1, substr_count($mensaje, 'Posting only possible'), 'el detalle repetido no se duplica');
     }
 
+    public function test_el_error_del_pedido_lista_las_causas_y_descarta_los_avisos(): void
+    {
+        // El API de pedidos devuelve las causas en error.details, con avisos mezclados
+        $respuesta = ['error' => [
+            'code'    => 'MEPO/000',
+            'message' => 'Purchase order still contains faulty items',
+            'details' => [
+                ['code' => 'M3/351', 'message' => 'Material BE24242 not maintained in plant S026', '@SAP__common.Severity' => 'error'],
+                ['code' => 'M3/351', 'message' => 'Material BE24217 not maintained in plant S026', '@SAP__common.Severity' => 'error'],
+                ['code' => 'ME/040', 'message' => 'Can delivery date be met?', '@SAP__common.Severity' => 'warning'],
+            ],
+        ]];
+
+        $mensaje = SapService::mensajeError($respuesta, 400);
+
+        $this->assertStringContainsString('faulty items', $mensaje);
+        $this->assertStringContainsString('BE24242 not maintained in plant S026', $mensaje);
+        $this->assertStringContainsString('BE24217 not maintained in plant S026', $mensaje);
+        $this->assertStringNotContainsString('delivery date', $mensaje, 'los avisos no son la causa');
+        $this->assertSame(1, substr_count($mensaje, 'extienda a esa planta'), 'la ayuda no se repite por material');
+    }
+
+    public function test_el_pedido_sin_liberar_se_explica_en_espanol(): void
+    {
+        $respuesta = ['error' => [
+            'code'       => 'MM_IM_ODATA_API_MDOC/014',
+            'message'    => ['lang' => 'en', 'value' => 'Material Document processing failed'],
+            'innererror' => ['errordetails' => [
+                ['code' => 'ME/390', 'message' => 'Purchasing document 4500047254 not yet released', 'severity' => 'error'],
+            ]],
+        ]];
+
+        $mensaje = SapService::mensajeError($respuesta, 400);
+
+        $this->assertStringContainsString('4500047254 not yet released', $mensaje);
+        $this->assertStringContainsString('no está liberado', $mensaje);
+    }
+
     public function test_un_fallo_de_conexion_se_muestra_como_tal(): void
     {
         $this->assertSame(

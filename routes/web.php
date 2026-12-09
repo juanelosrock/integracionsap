@@ -117,6 +117,9 @@ Route::middleware('auth')->group(function () {
     Route::post('documentos/{documento}/ingreso', [DocumentoController::class, 'registrarIngreso'])
         ->middleware('permission:documentos.estado')
         ->name('documentos.ingreso');
+    Route::post('documentos/{documento}/diferencia', [DocumentoController::class, 'procesarDiferencia'])
+        ->middleware('permission:documentos.estado')
+        ->name('documentos.diferencia');
     Route::delete('documentos/{documento}', [DocumentoController::class, 'destroy'])
         ->middleware('permission:documentos.delete')
         ->name('documentos.destroy');

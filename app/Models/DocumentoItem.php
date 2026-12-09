@@ -11,24 +11,33 @@ class DocumentoItem extends Model
 
     protected $fillable = [
         'documento_id',
+        'item_origen_id',
         'item_id',
         'codarticulo',
         'descripcion',
         'unidadmedida',
         'cantidad',
         'recibido',
+        'diferencia',
     ];
 
     protected function casts(): array
     {
         return [
-            'cantidad' => 'decimal:2',
-            'recibido' => 'decimal:2',
+            'cantidad'   => 'decimal:2',
+            'recibido'   => 'decimal:2',
+            'diferencia' => 'decimal:2',
         ];
     }
 
     public function documento(): BelongsTo
     {
         return $this->belongsTo(Documento::class);
+    }
+
+    /** En un documento de diferencia: la línea del documento original de la que sale. */
+    public function itemOrigen(): BelongsTo
+    {
+        return $this->belongsTo(self::class, 'item_origen_id');
     }
 }

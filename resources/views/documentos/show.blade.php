@@ -43,6 +43,20 @@
                 </div>
             @endif
 
+            @if(session('error'))
+                <div class="p-4 bg-red-100 border border-red-400 text-red-800 rounded text-sm">
+                    {{ session('error') }}
+                </div>
+            @endif
+
+            @if($documento->esDiferencia())
+                <div class="p-4 bg-amber-50 border border-amber-300 text-amber-900 rounded text-sm">
+                    Este documento se generó por la <strong>diferencia entre cantidad y recibido</strong> de
+                    <a href="{{ route('documentos.show', $origen) }}" class="font-mono font-bold text-indigo-600 hover:underline">{{ $origen->numero }}</a>.
+                    Sus cantidades son el valor de esa diferencia.
+                </div>
+            @endif
+
             {{-- CABECERA --}}
             <div class="bg-white dark:bg-gray-800 shadow-sm sm:rounded-lg p-6">
                 <div class="flex justify-between items-start mb-4">
@@ -162,12 +176,6 @@
                     @endif
                 </div>
 
-                @if(session('error'))
-                    <div class="mb-4 p-3 bg-red-100 border border-red-400 text-red-800 rounded text-sm">
-                        {{ session('error') }}
-                    </div>
-                @endif
-
                 @if(! $documento->pedido_sap)
                     <p class="text-sm text-gray-500">
                         Este documento aún no tiene un pedido de compra en SAP. El ingreso se registra
@@ -247,6 +255,11 @@
                 @endif
             </div>
 
+            {{-- DIFERENCIAS entre cantidad y recibido (traza del original y su diferencia) --}}
+            @if($mostrarDiferencias)
+                @include('documentos._diferencias', ['origen' => $origen, 'hijo' => $hijo, 'lineas' => $lineasDiferencia])
+            @endif
+
             {{-- RESPUESTA SAP --}}
             @if($documento->sap_enviado_at)
             <div class="bg-white dark:bg-gray-800 shadow-sm sm:rounded-lg p-6">
@@ -271,6 +284,12 @@
                     </div>
                 </div>
                 <pre class="bg-gray-900 text-green-300 text-xs font-mono p-4 rounded overflow-x-auto whitespace-pre-wrap break-all">{{ json_encode($documento->sap_respuesta, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE) }}</pre>
+                @if($documento->sap_payload)
+                    <details class="mt-4">
+                        <summary class="text-xs text-gray-500 cursor-pointer">Lo que se envió a SAP (pedido de compra)</summary>
+                        <pre class="mt-2 bg-gray-900 text-green-300 text-xs font-mono p-4 rounded overflow-x-auto whitespace-pre-wrap break-all">{{ json_encode($documento->sap_payload, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES) }}</pre>
+                    </details>
+                @endif
             </div>
             @endif
 

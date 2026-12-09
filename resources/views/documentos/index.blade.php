@@ -72,6 +72,12 @@
                                         <a href="{{ route('documentos.show', $doc) }}" class="hover:underline">
                                             {{ $doc->numero }}
                                         </a>
+                                        @if($doc->documento_origen_id)
+                                            <span class="block mt-0.5 text-xs font-sans font-normal text-amber-700"
+                                                  title="Documento generado por la diferencia entre cantidad y recibido">
+                                                Diferencia de {{ $doc->origen?->numero }}
+                                            </span>
+                                        @endif
                                     </td>
                                     <td class="px-4 py-3">{{ $doc->fecha->format('d/m/Y') }}</td>
                                     <td class="px-4 py-3">

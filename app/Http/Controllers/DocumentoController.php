@@ -6,6 +6,7 @@ use App\Models\Documento;
 use App\Models\DocumentoItem;
 use App\Models\Item;
 use App\Models\Proveedor;
+use App\Services\DiferenciasService;
 use App\Services\SapService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -16,7 +17,7 @@ class DocumentoController extends Controller
 {
     public function index(Request $request): View
     {
-        $query = Documento::with('proveedor')->withCount('items');
+        $query = Documento::with('proveedor', 'origen:id,numero')->withCount('items');
 
         if ($search = $request->input('search')) {
             $query->where(function ($q) use ($search) {
@@ -132,11 +133,23 @@ class DocumentoController extends Controller
             }
         }
 
-        return view('documentos.show', compact('documento', 'ingresoPreview', 'ingresoPreviewError'));
+        // Diferencias entre cantidad y recibido: el original y su documento de diferencia
+        // se muestran juntos (la traza es la misma vista desde cualquiera de los dos)
+        $origen = $documento->esDiferencia() ? $documento->origen : $documento;
+        $hijo   = $documento->esDiferencia() ? $documento : $documento->documentoDiferencia;
+        $hijo?->load('items.itemOrigen');
+        $lineasDiferencia   = $hijo ? collect() : app(DiferenciasService::class)->lineasConDiferencia($origen);
+        $mostrarDiferencias = $hijo !== null || $lineasDiferencia->isNotEmpty();
+
+        return view('documentos.show', compact(
+            'documento', 'ingresoPreview', 'ingresoPreviewError',
+            'origen', 'hijo', 'lineasDiferencia', 'mostrarDiferencias'
+        ));
     }
 
     /**
-     * Registra (o reintenta) el ingreso de mercancía del documento en SAP.
+     * Registra (o reintenta) el ingreso de mercancía del documento en SAP. Si queda registrado
+     * y hay diferencias entre cantidad y recibido, continúa con la diferencia.
      */
     public function registrarIngreso(Documento $documento): RedirectResponse
     {
@@ -147,7 +160,42 @@ class DocumentoController extends Controller
             $resultado = ['success' => false, 'omitido' => false, 'mensaje' => $e->getMessage()];
         }
 
-        return back()->with($resultado['success'] ? 'success' : 'error', $resultado['mensaje']);
+        $exito   = $resultado['success'];
+        $mensaje = $resultado['mensaje'];
+
+        if ($exito && config('sap.diferencia_automatica')) {
+            $diferencia = $this->procesarDiferenciaSegura($documento);
+
+            if ($diferencia['estado'] !== 'sin_diferencia' && $diferencia['estado'] !== 'omitido') {
+                $mensaje .= ' ' . $diferencia['mensaje'];
+                $exito    = $diferencia['ok'];
+            }
+        }
+
+        return back()->with($exito ? 'success' : 'error', $mensaje);
+    }
+
+    /**
+     * Procesa (o reintenta) la diferencia entre cantidad y recibido: documento de diferencia,
+     * pedido de compra e ingreso de mercancía por el valor de la diferencia.
+     */
+    public function procesarDiferencia(Documento $documento): RedirectResponse
+    {
+        $resultado = $this->procesarDiferenciaSegura($documento);
+
+        return back()->with($resultado['ok'] ? 'success' : 'error', $resultado['mensaje']);
+    }
+
+    /** @return array{estado: string, ok: bool, mensaje: string, documento: ?Documento} */
+    private function procesarDiferenciaSegura(Documento $documento): array
+    {
+        try {
+            return app(DiferenciasService::class)->procesar($documento);
+        } catch (\Throwable $e) {
+            report($e);
+
+            return ['estado' => 'error', 'ok' => false, 'mensaje' => $e->getMessage(), 'documento' => null];
+        }
     }
 
     public function updateEstado(Request $request, Documento $documento): RedirectResponse

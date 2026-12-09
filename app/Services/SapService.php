@@ -44,6 +44,9 @@ class SapService
 
         $payload = $this->construirPayload($documento);
 
+        // Evidencia: el JSON se guarda antes de enviarlo (si falla, el pedido no sale hacia SAP)
+        $documento->update(['sap_payload' => $payload]);
+
         [$response, $httpCode, $error] = $this->postJson($this->url, $payload);
 
         if ($error) {
@@ -107,6 +110,8 @@ class SapService
     /** Ayudas en español para errores frecuentes de SAP, por código. */
     private const AYUDAS_ERROR = [
         'M7/053' => 'El período contable está cerrado: la fecha de contabilización debe caer en un período abierto.',
+        'M3/351' => 'El material no está creado en la planta del pedido: pide al equipo de SAP que lo extienda a esa planta.',
+        'ME/390' => 'El pedido de compra aún no está liberado en SAP: debe liberarse (o esperar su aprobación) antes de registrar el ingreso.',
     ];
 
     /**
@@ -300,8 +305,13 @@ class SapService
             ? (string) ($error['message']['value'] ?? '')
             : (string) ($error['message'] ?? '');
 
-        $detalles = collect($error['innererror']['errordetails'] ?? [])
-            ->pluck('message')->filter()->unique()
+        // Las causas vienen en innererror.errordetails (API de ingreso) o en details (API de
+        // pedidos); los avisos (warning) no son la causa del rechazo y se descartan.
+        $causas = collect($error['innererror']['errordetails'] ?? [])
+            ->merge($error['details'] ?? [])
+            ->filter(fn($d) => is_array($d) && ($d['severity'] ?? $d['@SAP__common.Severity'] ?? 'error') === 'error');
+
+        $detalles = $causas->pluck('message')->filter()->unique()
             ->reject(fn($m) => $m === $texto)->values();
 
         $mensaje = trim(($codigo ? "[{$codigo}] " : '') . $texto);
@@ -313,10 +323,12 @@ class SapService
             $mensaje .= ' — ' . $detalles->implode('; ');
         }
 
-        $ayuda = self::AYUDAS_ERROR[$codigo] ?? null;
+        $ayudas = collect([$codigo])->merge($causas->pluck('code'))->filter()->unique()
+            ->map(fn($c) => self::AYUDAS_ERROR[$c] ?? null)->filter()->values();
 
-        return $ayuda ? "{$mensaje}. {$ayuda}" : $mensaje;
+        return $ayudas->isNotEmpty() ? "{$mensaje}. " . $ayudas->implode(' ') : $mensaje;
     }
+
     public function construirPayload(Documento $documento): array
     {
         // Buscar StorageLocation en series usando los 3 primeros caracteres del codigo_tienda

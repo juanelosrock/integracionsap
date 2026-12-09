@@ -83,6 +83,16 @@
                 </td>
             </tr>
             @endif
+            @if(!empty($diferencia))
+            <tr>
+                <td class="xl-cell row-num"></td>
+                <td class="xl-cell" colspan="2"
+                    style="background:#fff2cc; color:#7d6608; font-weight:600; font-size:12px; padding:4px 8px;">
+                    ℹ &nbsp; Hay diferencias entre cantidad y recibido en {{ $diferencia['lineas'] }} producto(s):
+                    se genera un pedido y un ingreso de mercancía por la diferencia
+                </td>
+            </tr>
+            @endif
             <tr><td class="xl-cell row-num">2</td><td class="xl-cell" colspan="2"></td></tr>
             <tr>
                 <td class="xl-cell row-num">3</td>

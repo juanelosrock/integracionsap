@@ -6,10 +6,13 @@ use App\Models\Documento;
 use App\Models\DocumentoItem;
 use App\Models\Item;
 use App\Models\Proveedor;
+use App\Services\DiferenciasService;
 use App\Services\SapService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
+
+use function Illuminate\Support\defer;
 
 class WebformController extends Controller
 {
@@ -110,7 +113,28 @@ class WebformController extends Controller
             }
         }
 
-        return view('webform.confirmacion', compact('documento', 'sapExito', 'sapMensaje', 'ingreso'));
+        // Diferencias entre cantidad y recibido: con el ingreso original ya registrado, se genera
+        // el pedido y el ingreso de la diferencia. Corre DESPUÉS de responder al usuario, para que
+        // la confirmación no espere otras dos llamadas a SAP; el resultado queda en el documento.
+        $diferencia = null;
+        if ($ingreso && $ingreso['success'] && config('sap.diferencia_automatica')) {
+            $lineasDiferencia = app(DiferenciasService::class)->lineasConDiferencia($documento);
+
+            if ($lineasDiferencia->isNotEmpty()) {
+                $diferencia  = ['lineas' => $lineasDiferencia->count()];
+                $documentoId = $documento->id;
+
+                defer(function () use ($documentoId) {
+                    try {
+                        app(DiferenciasService::class)->procesar(Documento::findOrFail($documentoId));
+                    } catch (\Throwable $e) {
+                        report($e);
+                    }
+                });
+            }
+        }
+
+        return view('webform.confirmacion', compact('documento', 'sapExito', 'sapMensaje', 'ingreso', 'diferencia'));
     }
 
     public function itemsProveedor(Proveedor $proveedor): JsonResponse

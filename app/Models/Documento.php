@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 
 class Documento extends Model
 {
@@ -19,7 +20,9 @@ class Documento extends Model
         'estado',
         'observaciones',
         'created_by',
+        'documento_origen_id',
         'sap_http_code',
+        'sap_payload',
         'sap_respuesta',
         'sap_enviado_at',
         'mm_documento',
@@ -34,6 +37,7 @@ class Documento extends Model
     {
         return [
             'fecha'          => 'date',
+            'sap_payload'    => 'array',
             'sap_respuesta'  => 'array',
             'sap_enviado_at' => 'datetime',
             'mm_payload'     => 'array',
@@ -77,6 +81,27 @@ class Documento extends Model
         return $codigo !== null
             && $codigo >= 200 && $codigo < 300
             && ! isset($this->mm_respuesta['error']);
+    }
+
+    /**
+     * Un documento de diferencia nace de otro (el original) cuando su cantidad y lo recibido
+     * no coinciden. Los documentos de diferencia no generan diferencias a su vez.
+     */
+    public function esDiferencia(): bool
+    {
+        return $this->documento_origen_id !== null;
+    }
+
+    /** Documento original del que sale esta diferencia. */
+    public function origen(): BelongsTo
+    {
+        return $this->belongsTo(self::class, 'documento_origen_id');
+    }
+
+    /** Documento de diferencia generado a partir de este (si ya se creó). */
+    public function documentoDiferencia(): HasOne
+    {
+        return $this->hasOne(self::class, 'documento_origen_id');
     }
 
     public function proveedor(): BelongsTo
