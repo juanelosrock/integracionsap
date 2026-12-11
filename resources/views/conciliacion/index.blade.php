@@ -17,6 +17,19 @@
          })">
         <div class="max-w-7xl mx-auto sm:px-6 lg:px-8 space-y-6">
 
+            {{-- Conciliar muchas facturas de una vez desde el archivo de ICG --}}
+            <div class="bg-indigo-50 dark:bg-gray-800 border border-indigo-200 dark:border-gray-700 sm:rounded-lg p-4
+                        flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+                <div class="text-sm text-gray-700 dark:text-gray-300">
+                    <strong>¿Tienes el archivo de facturas de ICG?</strong>
+                    Súbelo y concilia muchas facturas de una vez, sin escribir cada número.
+                </div>
+                <a href="{{ route('conciliacion.archivo') }}"
+                   class="inline-flex justify-center px-4 py-2 bg-indigo-600 text-white rounded hover:bg-indigo-700 text-sm whitespace-nowrap">
+                    Conciliar desde un archivo →
+                </a>
+            </div>
+
             {{-- Buscador de factura --}}
             <div class="bg-white dark:bg-gray-800 shadow-sm sm:rounded-lg p-6">
                 <p class="text-sm text-gray-500 mb-3">

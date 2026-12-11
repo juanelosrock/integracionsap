@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\ConciliacionArchivoController;
 use App\Http\Controllers\ConciliacionController;
 use App\Http\Controllers\DocumentoController;
 use App\Http\Controllers\ItemController;
@@ -150,6 +151,14 @@ Route::middleware('auth')->group(function () {
         Route::get('/relaciones', [ConciliacionController::class, 'relaciones'])->name('relaciones');
         Route::post('/guardar', [ConciliacionController::class, 'guardar'])->name('guardar');
         Route::delete('/referencias/{referencia}', [ConciliacionController::class, 'eliminar'])->name('eliminar');
+
+        // Conciliar desde un archivo de ICG
+        Route::get('/archivo', [ConciliacionArchivoController::class, 'index'])->name('archivo');
+        Route::get('/archivo/plantilla', [ConciliacionArchivoController::class, 'plantilla'])->name('archivo.plantilla');
+        Route::post('/archivo/leer', [ConciliacionArchivoController::class, 'leer'])->name('archivo.leer');
+        Route::post('/archivo/procesar', [ConciliacionArchivoController::class, 'procesar'])->name('archivo.procesar');
+        Route::post('/archivo/propuestas', [ConciliacionArchivoController::class, 'propuestas'])->name('archivo.propuestas');
+        Route::post('/archivo/aplicar', [ConciliacionArchivoController::class, 'aplicar'])->name('archivo.aplicar');
     });
 
     // Series SAP (BD remota, solo lectura)
